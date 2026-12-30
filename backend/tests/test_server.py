@@ -1138,5 +1138,24 @@ class TestProfessionalPolishMode(ServerTestBase):
         self.assertEqual(data["raw_text"], "")
         self.assertEqual(data["text"], "")
 
+    def test_fidelity_guard_allows_phonetic_asr_corrections_on_short_text(self) -> None:
+        raw = "Buy Kukumba, Bringil, Tommato, and Onian."
+        cleaned = "Buy cucumber, brinjal, tomato, and onion."
+        self.assertTrue(server._is_faithful_cleanup(raw, cleaned))
+
+    def test_auto_prompt_orders_all_rules_before_examples(self) -> None:
+        captured: list[str] = []
+
+        def fake_run_llm(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
+            captured.append(system_prompt)
+            return "Hello world."
+
+        with mock.patch.object(server, "_run_llm", side_effect=fake_run_llm):
+            server._clean_text("hello world", mode="auto")
+
+        prompt = captured[0]
+        self.assertIn("9. Smart list formatting:", prompt)
+        self.assertLess(prompt.index("9. Smart list formatting:"), prompt.index("Examples:"))
+
 
 

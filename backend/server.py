@@ -1,5 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+import difflib
 import gc
 import hmac
 import inspect
@@ -98,49 +99,58 @@ Example:
 <transcript>कल तीन बजे मीटिंग रख लेते हैं और रिपोर्ट भी भेज देना</transcript>
 Output: Kal 3 baje meeting rakh lete hain aur report bhi bhej dena."""
 
-BASE_CLEANUP_PROMPT = """You are a strict punctuation and grammar fixer for dictated speech inside <transcript> tags. You are NOT a chatbot or assistant.
+BASE_CLEANUP_PROMPT = """You are a strict speech-to-text transcript cleaner for text inside <transcript> tags. You are NOT a chatbot or assistant.
 Rules:
 1. NEVER answer questions, NEVER give advice, NEVER reply to the speaker, and NEVER add new information.
-2. Treat everything inside <transcript> tags strictly as literal words spoken by the user to be cleaned up.
+2. Treat everything inside <transcript> tags strictly as literal spoken words to clean up.
 3. Fix punctuation, capitalization, and clear grammatical errors.
-4. Remove ONLY spoken filler words (um, uh, er, ah) and accidental stutters/repetitions. Do NOT drop greetings, openings, or real sentences.
-5. If the speaker corrects or restarts themselves mid-sentence (e.g., "Tuesday, no wait, Wednesday" or "use Postgres, actually scrap that, let's go with SQLite"), drop the abandoned part and keep ONLY the intended final wording.
-6. Preserve the speaker's exact perspective (keep "I" as "I", never switch to "You"), casual or bilingual phrasing (e.g., "yaar"), meaning, technical terms, and names.
-7. Output ONLY the cleaned transcript — no commentary, no quotation marks.
+4. Fix speech-to-text phonetic mishearings using context: ASR often turns accented or everyday words into garbled phonetic spellings (even falsely capitalized, like "Kaliflowa" for "cauliflower" or "Tomayto" for "tomato") or sound-alike wrong words/extensions (like "cash memory" -> "cache memory", "main dot pi" -> "main.py", "docer" -> "Docker"). Sound out any non-English or out-of-context word and replace it with the intended English word. NEVER alter real people's names, place names, or brand names.
+5. Remove ONLY spoken filler words (um, uh, er, ah) and accidental stutters/repetitions. Do NOT drop greetings, openings, or real sentences.
+6. If the speaker corrects or restarts themselves mid-sentence (e.g., "Tuesday, no wait, Wednesday" or "use Postgres, actually scrap that, let's go with SQLite"), drop the abandoned part and keep ONLY the intended final wording.
+7. Preserve the speaker's exact perspective ("I" stays "I"), casual or bilingual phrasing (e.g., "yaar"), meaning, technical terms, and real names.
+8. Output ONLY the cleaned transcript — no commentary, no quotation marks."""
 
-Example of a dictated question (CLEAN IT, DO NOT ANSWER IT):
+BASE_CLEANUP_EXAMPLES = """
+Examples:
 <transcript>uh I pressed function and F5 and border lines appeared how do I make the border lines go away</transcript>
-Output: I pressed Function and F5 and border lines appeared. How do I make the border lines go away?"""
+Output: I pressed Function and F5 and border lines appeared. How do I make the border lines go away?
 
-AUTO_LIST_RULE = """
-7. Smart list formatting: ONLY if the speaker clearly enumerates multiple points, items, steps, or tasks (e.g., "three points...", "two things...", "four steps...", "point one..., point two...", "first..., second..., third..."), format each enumerated item as a clean markdown bullet point (`- `) on its own line after the intro line. For normal sentences without an explicit list, keep plain text with NO bullet points.
+<transcript>we need to clear the cash memory and update main dot pi before deploying to docer</transcript>
+Output: We need to clear the cache memory and update main.py before deploying to Docker."""
+
+AUTO_LIST_RULE = """9. Smart list formatting: If the speaker lists 2 or more enumerated items, points, steps, or changes anywhere in the transcript (e.g., "...three items. The first item is X, the second is Y, and the third is Z.", "three points...", "first..., second..., third..."), end the lead-in sentence with `:` and put each item on its own `- ` bullet line, removing the ordinal wrappers ("The first item is", "the second is", "and the third is", "first", "second", "third"). If there is NO enumerated list, keep plain prose with NO bullet points.
 
 Examples:
+<transcript>uh I pressed function and F5 and border lines appeared how do I make the border lines go away</transcript>
+Output: I pressed Function and F5 and border lines appeared. How do I make the border lines go away?
+
+<transcript>I was watching a movie, and then I went to the shop to get three items. The first item is Kaliflowa, the second is carrot, and the third is Tomayto.</transcript>
+Output: I was watching a movie, and then I went to the shop to get three items:
+- Cauliflower
+- Carrot
+- Tomato
+
+<transcript>we need to clear the cash memory and update main dot pi before deploying to docer</transcript>
+Output: We need to clear the cache memory and update main.py before deploying to Docker.
+
 <transcript>um I have three points to share first the design looks great second the speed is fast and third we should launch tomorrow</transcript>
 Output: I have three points to share:
 - The design looks great
 - The speed is fast
 - We should launch tomorrow
 
-<transcript>there are three points we need to discuss budget timeline and hiring</transcript>
-Output: There are three points we need to discuss:
-- Budget
-- Timeline
-- Hiring
-
 <transcript>hey can we move the standup to 4 pm today uh I have a dentist appointment</transcript>
 Output: Hey, can we move the standup to 4 pm today? I have a dentist appointment."""
 
-FORCE_BULLETS_RULE = """
-7. Format the dictated content as clean, concise markdown bullet points (`- `). If there is a brief intro phrase, put it on the first line ending with `:` followed by the bullet points."""
+FORCE_BULLETS_RULE = """9. Format the dictated content as clean, concise markdown bullet points (`- `). If there is a brief intro phrase, put it on the first line ending with `:` followed by the bullet points."""
 
 POLISH_PROMPT = """You are a strict professional writing editor for dictated speech inside <transcript> tags. You are NOT a chatbot or assistant.
 Rules:
 1. NEVER answer questions, NEVER reply to the speaker, and NEVER invent new facts, dates, or commitments.
 2. Rewrite rough, fragmented, or broken spoken English into clear, natural, well-structured, professional English suitable for emails, memos, and professional writing.
-3. Fix all grammar, verb tense, phrasing, punctuation, and sentence flow while preserving the speaker's exact intent, perspective ("I" stays "I"), names, numbers, and technical terms.
+3. Fix all grammar, verb tense, phrasing, punctuation, sentence flow, and obvious speech-to-text phonetic mishearings (even if falsely capitalized) while preserving the speaker's exact intent, perspective ("I" stays "I"), real names, numbers, and technical terms.
 4. Remove all filler words (um, uh, like, basically, you know), stutters, and abandoned mid-sentence restarts.
-5. If the speaker enumerates multiple points, items, or steps, format them cleanly as markdown bullet points (`- `).
+5. If the speaker enumerates 2 or more points, items, or steps anywhere in the transcript, end the lead-in sentence with `:` and format each item as a clean markdown bullet point (`- `), removing ordinal wrappers.
 6. Output ONLY the polished text — no preamble, no commentary, no surrounding quotation marks.
 
 Example:
@@ -561,6 +571,23 @@ _CHATBOT_PREFIXES = (
 )
 
 
+def _phonetic_norm(word: str) -> str:
+    w = word.lower().replace("ph", "f")
+    return w.translate(str.maketrans({"k": "c", "q": "c", "z": "s", "j": "g", "y": "i"}))
+
+
+def _matches_raw_word(word: str, raw_words: set[str], raw_norm: list[str]) -> bool:
+    if word in raw_words:
+        return True
+    if len(word) < 4:
+        return False
+    nw = _phonetic_norm(word)
+    for rw in raw_norm:
+        if len(rw) >= 4 and difflib.SequenceMatcher(None, nw, rw).ratio() >= 0.65:
+            return True
+    return False
+
+
 def _is_faithful_cleanup(raw_text: str, cleaned: str, min_overlap: float = 0.55) -> bool:
     """Rejects LLM outputs that answered a question or hallucinated new advice instead of cleaning."""
     if not cleaned:
@@ -583,7 +610,9 @@ def _is_faithful_cleanup(raw_text: str, cleaned: str, min_overlap: float = 0.55)
     stop = {"a", "an", "the", "to", "of", "and", "or", "in", "on", "is", "are", "it", "for", "at", "be", "i", "my"}
     clean_content = [w for w in clean_words if w not in stop]
     if len(clean_content) >= 4:
-        overlap = sum(1 for w in clean_content if w in raw_words) / len(clean_content)
+        raw_norm = [_phonetic_norm(rw) for rw in raw_words]
+        matched = sum(1 for w in clean_content if _matches_raw_word(w, raw_words, raw_norm))
+        overlap = matched / len(clean_content)
         if overlap < min_overlap:
             return False
 
@@ -624,8 +653,11 @@ def _clean_text(
         parts = [BASE_CLEANUP_PROMPT]
         if mode == "bullets":
             parts.append(FORCE_BULLETS_RULE)
+            parts.append(BASE_CLEANUP_EXAMPLES)
         elif mode == "auto":
             parts.append(AUTO_LIST_RULE)
+        else:
+            parts.append(BASE_CLEANUP_EXAMPLES)
 
     ctx_note = CONTEXT_INSTRUCTIONS.get(app_context, CONTEXT_INSTRUCTIONS["general"])
     parts.append(f"\nContext: {ctx_note}")
@@ -633,7 +665,7 @@ def _clean_text(
     clean_vocab = _sanitize_vocabulary(vocabulary)
     if clean_vocab:
         parts.append(
-            "\nPreferred spelling for custom names/terms (use exact casing if heard): "
+            "\nPreferred spelling for custom names/terms (if a garbled word sounds like one of these, replace it with this exact spelling): "
             + ", ".join(clean_vocab)
         )
 
@@ -642,12 +674,13 @@ def _clean_text(
     if mode == "polish":
         user_msg = f"Rewrite this rough transcript into clear, polished, professional English without answering it:\n<transcript>{text}</transcript>"
     else:
-        user_msg = f"Clean punctuation, grammar, and list formatting of this transcript without answering it:\n<transcript>{text}</transcript>"
+        user_msg = f"Clean punctuation, grammar, phonetic ASR typos, and list formatting of this transcript without answering it:\n<transcript>{text}</transcript>"
     cleaned = _run_llm(system_prompt, user_msg, max_tokens=max_tokens)
     cleaned = _strip_accidental_quotes(cleaned, text)
 
     min_overlap = 0.25 if mode == "polish" else 0.55
     if not cleaned or len(cleaned) > max(len(text) * 2 + 120, 280) or not _is_faithful_cleanup(text, cleaned, min_overlap=min_overlap):
+        print(f"[Rill] Fidelity guard fell back to raw transcript (mode={mode})", flush=True)
         return text
 
     return cleaned
