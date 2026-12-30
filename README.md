@@ -23,7 +23,11 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 1. Download **`Rill-0.4.1-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
-3. Open **Rill** from Applications *(right-click → **Open** on first launch if macOS Gatekeeper asks)*.
+3. Open **Rill** from Applications.
+   > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
+   > Because Rill is free and open-source (without a paid $99/yr Apple Developer ID yet), macOS Gatekeeper may warn on first launch. To open it once:
+   > - **No Terminal:** Click **Done** on the popup → open **System Settings → Privacy & Security** → scroll to the bottom → click **"Open Anyway"** next to *"Rill was blocked"*.
+   > - **Or 1-line Terminal fix:** `xattr -cr /Applications/Rill.app`
 4. Follow the built-in **4-step Setup Walkthrough**:
    - **Automatic Local AI Setup** — Rill automatically sets up its local runtime and downloads the voice & writing models (~1.9 GB once, no Terminal or Homebrew required).
    - **One-Click Permissions** — Grant Microphone & Accessibility right from the walkthrough.
