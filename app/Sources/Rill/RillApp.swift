@@ -85,9 +85,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             button.target = self
         }
 
-        popover = NSPopover()
-        popover.behavior = .transient
-        popover.contentViewController = NSHostingController(
+        let hosting = NSHostingController(
             rootView: MenuBarPopoverView(
                 state: state,
                 onToggleMultiIndic: { [weak self] enabled in
@@ -113,6 +111,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             )
         )
+        hosting.sizingOptions = [.preferredContentSize]
+
+        popover = NSPopover()
+        popover.behavior = .transient
+        popover.contentViewController = hosting
     }
 
     private func openDictionaryWindow() {
@@ -252,6 +255,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         if popover.isShown {
             popover.performClose(nil)
         } else {
+            if let hosting = popover.contentViewController as? NSHostingController<MenuBarPopoverView> {
+                let fitting = hosting.sizeThatFits(in: CGSize(width: 310, height: 720))
+                popover.contentSize = fitting
+            }
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
         }

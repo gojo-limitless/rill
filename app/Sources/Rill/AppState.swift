@@ -88,13 +88,48 @@ struct DictationHistoryItem: Identifiable, Codable, Equatable {
     var timestamp: Date = Date()
     var rawText: String
     var formattedText: String
-    var mode: String
-    var appName: String
-    var sttMs: Int
-    var cleanupMs: Int
-    var wasEdit: Bool
+    var mode: String = "auto"
+    var appName: String = "Mac"
+    var sttMs: Int = 0
+    var cleanupMs: Int = 0
+    var wasEdit: Bool = false
 
     var totalMs: Int { sttMs + cleanupMs }
+
+    init(
+        id: UUID = UUID(),
+        timestamp: Date = Date(),
+        rawText: String,
+        formattedText: String,
+        mode: String = "auto",
+        appName: String = "Mac",
+        sttMs: Int = 0,
+        cleanupMs: Int = 0,
+        wasEdit: Bool = false
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.rawText = rawText
+        self.formattedText = formattedText
+        self.mode = mode
+        self.appName = appName
+        self.sttMs = sttMs
+        self.cleanupMs = cleanupMs
+        self.wasEdit = wasEdit
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.id = (try? c.decodeIfPresent(UUID.self, forKey: .id)) ?? UUID()
+        self.timestamp = (try? c.decodeIfPresent(Date.self, forKey: .timestamp)) ?? Date()
+        self.formattedText = (try? c.decodeIfPresent(String.self, forKey: .formattedText)) ?? ""
+        self.rawText = (try? c.decodeIfPresent(String.self, forKey: .rawText)) ?? self.formattedText
+        self.mode = (try? c.decodeIfPresent(String.self, forKey: .mode)) ?? "auto"
+        self.appName = (try? c.decodeIfPresent(String.self, forKey: .appName)) ?? "Mac"
+        self.sttMs = (try? c.decodeIfPresent(Int.self, forKey: .sttMs)) ?? 0
+        self.cleanupMs = (try? c.decodeIfPresent(Int.self, forKey: .cleanupMs)) ?? 0
+        self.wasEdit = (try? c.decodeIfPresent(Bool.self, forKey: .wasEdit)) ?? false
+    }
 }
 
 enum DictationPhase: Equatable {

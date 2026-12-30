@@ -165,14 +165,16 @@ struct MenuBarPopoverView: View {
                         .buttonStyle(.link)
                     }
 
-                    ScrollView {
+                    ScrollView(.vertical) {
                         VStack(spacing: 6) {
-                            ForEach(state.history.prefix(4)) { item in
+                            ForEach(state.history) { item in
                                 HistoryCardView(item: item)
                             }
                         }
+                        .padding(.trailing, 2)
                     }
-                    .frame(maxHeight: 165)
+                    .scrollIndicators(.visible)
+                    .frame(height: min(CGFloat(state.history.count) * 58, 185))
                 }
             }
 
@@ -228,6 +230,7 @@ struct MenuBarPopoverView: View {
         }
         .padding(14)
         .frame(width: 310)
+        .fixedSize(horizontal: false, vertical: true)
     }
 
     private var statusColor: Color {
