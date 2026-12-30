@@ -63,6 +63,11 @@ if [ -f "$MENUBAR_PNG" ]; then
     cp "$MENUBAR_PNG" "$APP_BUNDLE/Contents/Resources/MenuBarIcon@2x.png"
 fi
 
+# Bundle futuristic HUD activation sounds
+if [ -d "$ROOT_DIR/assets/sounds" ]; then
+    cp "$ROOT_DIR/assets/sounds/"*.wav "$APP_BUNDLE/Contents/Resources/" 2>/dev/null || true
+fi
+
 # Bundle backend files so Rill.app works standalone when installed from .dmg
 mkdir -p "$APP_BUNDLE/Contents/Resources/backend"
 cp "$ROOT_DIR/backend/server.py" "$APP_BUNDLE/Contents/Resources/backend/"

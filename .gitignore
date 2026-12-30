@@ -18,4 +18,5 @@ backend/__pycache__/
 # Logs & temp files
 *.log
 *.wav
+!assets/sounds/*.wav
 *.aiff

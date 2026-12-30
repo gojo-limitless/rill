@@ -65,6 +65,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         backend.stop()
     }
 
+    private lazy var startCueSound: NSSound? = {
+        if let url = Bundle.main.url(forResource: "stark_start", withExtension: "wav"),
+           let s = NSSound(contentsOf: url, byReference: true) {
+            s.volume = 0.55
+            return s
+        }
+        return NSSound(named: NSSound.Name("Tink"))
+    }()
+
+    private lazy var stopCueSound: NSSound? = {
+        if let url = Bundle.main.url(forResource: "stark_stop", withExtension: "wav"),
+           let s = NSSound(contentsOf: url, byReference: true) {
+            s.volume = 0.45
+            return s
+        }
+        return nil
+    }()
+
+    private func playCue(_ sound: NSSound?) {
+        guard let sound = sound else { return }
+        sound.stop()
+        sound.play()
+    }
+
     private lazy var idleMenuBarImage: NSImage? = {
         if let path = Bundle.main.path(forResource: "MenuBarIcon@2x", ofType: "png"),
            let img = NSImage(contentsOfFile: path) {
@@ -368,7 +392,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         do {
             _ = try recorder.start()
-            NSSound(named: NSSound.Name("Tink"))?.play()
+            playCue(startCueSound)
             setPhase(.recording(isEditMode: isEditMode))
         } catch {
             setPhase(.error(error.localizedDescription), autoHideAfter: 2.5)
@@ -396,6 +420,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
+        playCue(stopCueSound)
         setPhase(.processing(isEditMode: isEditMode))
 
         let appContext = activeAppContext
