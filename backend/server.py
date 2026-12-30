@@ -19,9 +19,16 @@ import uvicorn
 # Ensure Homebrew binaries are on PATH
 os.environ["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
 
-STANDARD_STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "tinyasr:en-es-it-pt")
-MULTI_INDIC_STT_MODEL_ID = os.environ.get("RILL_MULTI_INDIC_MODEL", "mlx-community/whisper-large-v3-turbo")
-STT_MODEL_ID = STANDARD_STT_MODEL_ID
+ALLOWED_TINYASR_PACKS = {
+    "en-es-it-pt": "en",
+    "hi-mr-ur": None,
+    "ta-te-kn-ml": None,
+    "gu-bn-pa-si-or-as": None,
+}
+DEFAULT_TINYASR_PACK = os.environ.get("RILL_TINYASR_PACK", "en-es-it-pt")
+if DEFAULT_TINYASR_PACK not in ALLOWED_TINYASR_PACKS:
+    DEFAULT_TINYASR_PACK = "en-es-it-pt"
+STANDARD_STT_MODEL_ID = f"tinyasr:{DEFAULT_TINYASR_PACK}"
 LLM_MODEL_ID = os.environ.get("RILL_LLM_MODEL", "mlx-community/Qwen2.5-1.5B-Instruct-4bit")
 HOST = os.environ.get("RILL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RILL_PORT", "8765"))
@@ -118,7 +125,7 @@ class EngineState:
         self.status: str = "loading"
         self.stage: str = "Starting engine..."
         self.error: Optional[str] = None
-        self.stt_engine: str = "standard"
+        self.stt_pack: str = DEFAULT_TINYASR_PACK
         self.stt_model_id: str = STANDARD_STT_MODEL_ID
         self.stt_model = None
         self.llm_model = None
@@ -171,25 +178,19 @@ class ReformatRequest(BaseModel):
 
 
 class SwitchSTTRequest(BaseModel):
-    engine: str = "standard"  # "standard" or "multi_indic"
+    pack: str = "en-es-it-pt"
 
 
-def _load_stt_by_id(model_id: str):
-    if model_id.startswith("tinyasr:"):
-        pack = model_id.split(":", 1)[1].strip() or "en-es-it-pt"
-        from tinyasr import Model
+def _load_tinyasr_pack(pack: str):
+    from tinyasr import Model
 
-        return Model(pack, threads=4)
-
-    from mlx_audio.stt.utils import load_model
-
-    return load_model(model_id)
+    return Model(pack, threads=4)
 
 
 def _load_models() -> None:
     try:
         state.stage = "Loading voice model..."
-        state.stt_model = _load_stt_by_id(state.stt_model_id)
+        state.stt_model = _load_tinyasr_pack(state.stt_pack)
 
         state.stage = "Loading writing assistant..."
         from mlx_lm import load as mlx_load
@@ -213,32 +214,27 @@ def _load_models() -> None:
         print(f"[Rill] Model loading error: {exc}", flush=True)
 
 
-def _switch_stt_model(engine: str) -> None:
-    target_id = MULTI_INDIC_STT_MODEL_ID if engine == "multi_indic" else STANDARD_STT_MODEL_ID
+def _switch_stt_pack(pack: str) -> None:
     try:
         state.status = "loading"
         state.error = None
-        state.stage = (
-            "Downloading Multi-Indic voice model..."
-            if engine == "multi_indic"
-            else "Switching to TinyASR voice model..."
-        )
-        # Release old STT model before loading new one to keep memory footprint low
+        state.stage = f"Loading voice pack ({pack})..."
+        # Release previous TinyASR pack before loading new one to keep RAM minimal
         state.stt_model = None
         gc.collect()
 
-        state.stt_model = _load_stt_by_id(target_id)
-        state.stt_engine = engine
-        state.stt_model_id = target_id
+        state.stt_model = _load_tinyasr_pack(pack)
+        state.stt_pack = pack
+        state.stt_model_id = f"tinyasr:{pack}"
         state.status = "ready"
         state.stage = "Ready"
-        print(f"[Rill] Switched voice model to {target_id}", flush=True)
+        print(f"[Rill] Switched TinyASR pack to {pack}", flush=True)
     except Exception as exc:
         traceback.print_exc()
         state.status = "error"
-        state.error = "Voice model switch failed"
-        state.stage = "Voice model switch failed — see Logs for details"
-        print(f"[Rill] Voice model switch error: {exc}", flush=True)
+        state.error = "Voice pack switch failed"
+        state.stage = "Voice pack switch failed — see Logs for details"
+        print(f"[Rill] Voice pack switch error: {exc}", flush=True)
 
 
 def _run_llm(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
@@ -468,17 +464,17 @@ def startup_event() -> None:
 
 
 def _transcribe_audio(audio_path: str) -> str:
+    lang_hint = ALLOWED_TINYASR_PACKS.get(state.stt_pack)
     if hasattr(state.stt_model, "transcribe"):
         try:
-            result = state.stt_model.transcribe(audio_path, language="en")
+            if lang_hint:
+                result = state.stt_model.transcribe(audio_path, language=lang_hint)
+            else:
+                result = state.stt_model.transcribe(audio_path)
         except TypeError:
             result = state.stt_model.transcribe(audio_path)
-    elif hasattr(state.stt_model, "generate"):
-        result = state.stt_model.generate(audio_path)
     else:
-        from mlx_audio.stt.generate import generate_transcription
-
-        result = generate_transcription(model=state.stt_model, audio_path=audio_path, verbose=False)
+        result = state.stt_model.generate(audio_path)
     return (getattr(result, "text", None) or str(result)).strip()
 
 
@@ -588,7 +584,7 @@ def health() -> dict:
         "status": state.status,
         "stage": state.stage,
         "error": state.error,
-        "stt_engine": state.stt_engine,
+        "stt_pack": state.stt_pack,
         "stt_model": state.stt_model_id,
         "llm_model": LLM_MODEL_ID,
     }
@@ -596,18 +592,14 @@ def health() -> dict:
 
 @app.post("/switch_stt")
 def switch_stt(req: SwitchSTTRequest) -> dict:
-    engine = "multi_indic" if req.engine == "multi_indic" else "standard"
-    if state.stt_engine == engine and state.stt_model is not None and state.status == "ready":
-        return {"status": "ready", "engine": engine}
+    pack = req.pack if req.pack in ALLOWED_TINYASR_PACKS else DEFAULT_TINYASR_PACK
+    if state.stt_pack == pack and state.stt_model is not None and state.status == "ready":
+        return {"status": "ready", "pack": pack}
 
     state.status = "loading"
-    state.stage = (
-        "Downloading Multi-Indic voice model..."
-        if engine == "multi_indic"
-        else "Switching to Standard voice model..."
-    )
-    state.mlx_executor.submit(_switch_stt_model, engine)
-    return {"status": "loading", "engine": engine}
+    state.stage = f"Loading voice pack ({pack})..."
+    state.mlx_executor.submit(_switch_stt_pack, pack)
+    return {"status": "loading", "pack": pack}
 
 
 @app.post("/reformat")

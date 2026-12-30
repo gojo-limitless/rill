@@ -309,17 +309,14 @@ final class BackendManager {
         return req
     }
 
-    func switchSTTEngine(multiIndic: Bool) {
-        let engine = multiIndic ? "multi_indic" : "standard"
+    func switchTinyASRPack(_ pack: String) {
         DispatchQueue.main.async {
-            self.onStatusChange?(
-                .loading(multiIndic ? "Downloading Multi-Indic voice model..." : "Switching voice model...")
-            )
+            self.onStatusChange?(.loading("Loading voice pack (\(pack))..."))
         }
         Task {
             var request = authenticatedRequest(url: baseURL.appendingPathComponent("switch_stt"), method: "POST")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.httpBody = try? JSONSerialization.data(withJSONObject: ["engine": engine])
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["pack": pack])
             _ = try? await session.data(for: request)
             startPolling()
         }
@@ -397,7 +394,7 @@ final class BackendManager {
         appendField("selected_text", selectedText)
         appendField("vocabulary_json", vocabJSON)
         appendField("snippets_json", snippetsJSON)
-        appendField("language_style", languageStyle.rawValue)
+        appendField("language_style", languageStyle.backendStyle)
 
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"audio\"; filename=\"recording.wav\"\r\n".data(using: .utf8)!)

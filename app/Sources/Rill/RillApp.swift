@@ -88,8 +88,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let hosting = NSHostingController(
             rootView: MenuBarPopoverView(
                 state: state,
-                onToggleMultiIndic: { [weak self] enabled in
-                    self?.backend.switchSTTEngine(multiIndic: enabled)
+                onSelectLanguage: { [weak self] lang in
+                    self?.backend.switchTinyASRPack(lang.tinyASRPack)
                 },
                 onRefreshPermissions: { [weak self] in
                     self?.refreshPermissions(promptAccessibility: false)
@@ -203,8 +203,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self.updateMenuBarIcon()
             if case .ready = status, !self.didSyncInitialEngine {
                 self.didSyncInitialEngine = true
-                if self.state.multiIndicEnabled {
-                    self.backend.switchSTTEngine(multiIndic: true)
+                let targetPack = self.state.languageStyle.tinyASRPack
+                if targetPack != "en-es-it-pt" {
+                    self.backend.switchTinyASRPack(targetPack)
                 }
             }
         }

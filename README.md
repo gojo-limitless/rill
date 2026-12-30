@@ -21,7 +21,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 ### Option 1: Download DMG (Recommended — Zero CLI)
 
-1. Download **`Rill-0.5.2-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.6.0-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
@@ -58,7 +58,7 @@ open Rill.app
 - **Push-to-Talk & Hands-Free Toggle**: Hold **Right Option (`⌥`)** to dictate, or tap **`⌥ + Space`** to start/stop (`Esc` cancels).
 - **Direct Paste to Cursor + Clipboard Copy**: Inserts polished text straight where your cursor is while keeping a copy in your clipboard (toggleable).
 - **Frosted-Glass Floating HUD**: Native macOS vibrancy pill with a live voice equalizer, purple **Edit Selection** state, and a clean **Pasted** confirmation that never steals focus.
-- **Zero-Footprint English, Hindi & Hinglish + Optional Multi-Indic Toggle**: Speak in English, Hindi, or mixed Hinglish right out of the box — plus toggle **"All Indian languages (Tamil, Telugu, Bengali…)"** in the menu bar to download `whisper-large-v3-turbo` on-demand for 10+ regional Indian languages.
+- **English + 13 Indian Languages (~30 MB Packs)**: Powered 100% by **Telegram TinyASR** — switch seamlessly between **English**, **Hindi / Marathi / Urdu**, **Hindi → English**, **Hinglish (Roman)**, **Tamil / Telugu / Kannada / Malayalam**, and **Gujarati / Bengali / Punjabi / Odia / Assamese** (~30–37 MB each, SHA-256 verified, downloaded on-demand in ~2s).
 - **Smart Auto-Formatting**: Automatically formats enumerated speech (*"three things I need to do..."*, *"first..., second..., third..."*) into clean bullet points while keeping everyday sentences as plain text.
 - **Smart Tone (App-Aware)**: Silently adapts punctuation and tone to the app you're typing in — casual in **Slack / Messages / WhatsApp**, structured in **Mail**, and symbol-preserving in **Cursor / VS Code / Terminal**.
 - **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an edit instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place on-device.
@@ -87,8 +87,7 @@ Rill requests two macOS permissions:
 ## Under the Hood
 
 Rill runs two open-source models natively on Apple Silicon unified memory via [MLX](https://github.com/ml-explore/mlx), paired with a lightweight native Swift / SwiftUI macOS app:
-- **Voice Recognition (Default)**: **Telegram TinyASR** (`en-es-it-pt`, ~32 MB download, ~100 MB RAM, ~60 ms on Apple Silicon — Apache 2.0)
-- **Optional Multi-Indic Engine**: `mlx-community/whisper-large-v3-turbo` via `mlx-audio` (on-demand toggle for Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Urdu + English)
+- **Voice Recognition**: **Telegram TinyASR** (Apache 2.0, ~30–37 MB SHA-256-verified packs, ~100 MB RAM, ~60 ms on Apple Silicon — English + 13 Indian languages)
 - **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit` via MLX
 - **Privacy**: 100% on-device — 0 bytes sent to external servers.
 

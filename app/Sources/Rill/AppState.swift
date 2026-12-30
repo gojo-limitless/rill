@@ -4,16 +4,39 @@ import SwiftUI
 
 enum LanguageStyle: String, CaseIterable, Identifiable, Codable {
     case auto = "auto"
+    case hindi = "hindi"
     case hinglishToEnglish = "hinglish_to_english"
     case hinglishRoman = "hinglish_roman"
+    case southIndic = "south_indic"
+    case eastWestIndic = "east_west_indic"
 
     var id: String { rawValue }
 
     var title: String {
         switch self {
-        case .auto: return "Auto (English & Hindi)"
-        case .hinglishToEnglish: return "Hindi / Hinglish → English"
+        case .auto: return "English"
+        case .hindi: return "Hindi / Marathi / Urdu"
+        case .hinglishToEnglish: return "Hindi → English"
         case .hinglishRoman: return "Hinglish (Roman)"
+        case .southIndic: return "Tamil / Telugu / Kannada / Malayalam"
+        case .eastWestIndic: return "Gujarati / Bengali / Punjabi / Odia"
+        }
+    }
+
+    var tinyASRPack: String {
+        switch self {
+        case .auto: return "en-es-it-pt"
+        case .hindi, .hinglishToEnglish, .hinglishRoman: return "hi-mr-ur"
+        case .southIndic: return "ta-te-kn-ml"
+        case .eastWestIndic: return "gu-bn-pa-si-or-as"
+        }
+    }
+
+    var backendStyle: String {
+        switch self {
+        case .hinglishToEnglish: return "hinglish_to_english"
+        case .hinglishRoman: return "hinglish_roman"
+        default: return "auto"
         }
     }
 }
@@ -182,9 +205,6 @@ final class AppState: ObservableObject {
     @Published var keepInClipboard: Bool = true {
         didSet { UserDefaults.standard.set(keepInClipboard, forKey: "rill.keepInClipboard") }
     }
-    @Published var multiIndicEnabled: Bool = false {
-        didSet { UserDefaults.standard.set(multiIndicEnabled, forKey: "rill.multiIndicEnabled") }
-    }
 
     @Published var vocabulary: [String] = [] {
         didSet { saveCodable(vocabulary, key: "rill.vocabulary") }
@@ -228,9 +248,6 @@ final class AppState: ObservableObject {
         }
         if d.object(forKey: "rill.keepInClipboard") != nil {
             self.keepInClipboard = d.bool(forKey: "rill.keepInClipboard")
-        }
-        if d.object(forKey: "rill.multiIndicEnabled") != nil {
-            self.multiIndicEnabled = d.bool(forKey: "rill.multiIndicEnabled")
         }
 
         if let savedVocab: [String] = loadCodable(key: "rill.vocabulary") {

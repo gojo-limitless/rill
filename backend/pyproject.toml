@@ -1,13 +1,12 @@
 [project]
 name = "rill-backend"
-version = "0.5.0"
-description = "Rill local speech-to-text (Telegram TinyASR + optional MLX Whisper) and context-aware cleanup (Qwen2.5 1.5B) engine"
+version = "0.6.0"
+description = "Rill local speech-to-text (Telegram TinyASR) and context-aware cleanup (Qwen2.5 1.5B) engine"
 requires-python = ">=3.12"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn>=0.32.0",
     "python-multipart>=0.0.12",
-    "tinyasr>=0.1.0",
-    "mlx-audio>=0.2.0",
+    "tinyasr>=0.2.0",
     "mlx-lm>=0.20.0",
 ]

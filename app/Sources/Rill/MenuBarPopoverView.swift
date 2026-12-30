@@ -3,7 +3,7 @@ import SwiftUI
 
 struct MenuBarPopoverView: View {
     @ObservedObject var state: AppState
-    let onToggleMultiIndic: (Bool) -> Void
+    let onSelectLanguage: (LanguageStyle) -> Void
     let onRefreshPermissions: () -> Void
     let onResetAccessibility: () -> Void
     let onOpenDictionary: () -> Void
@@ -59,7 +59,16 @@ struct MenuBarPopoverView: View {
                     .font(.caption)
                     .foregroundColor(.secondary)
                 Spacer()
-                Picker("Language", selection: $state.languageStyle) {
+                Picker(
+                    "Language",
+                    selection: Binding(
+                        get: { state.languageStyle },
+                        set: { newLang in
+                            state.languageStyle = newLang
+                            onSelectLanguage(newLang)
+                        }
+                    )
+                ) {
                     ForEach(LanguageStyle.allCases) { lang in
                         Text(lang.title).tag(lang)
                     }
@@ -77,17 +86,6 @@ struct MenuBarPopoverView: View {
                     .font(.caption)
                 Toggle("Keep dictated text in clipboard", isOn: $state.keepInClipboard)
                     .font(.caption)
-                Toggle(
-                    "All Indian languages (Tamil, Telugu, Bengali…)",
-                    isOn: Binding(
-                        get: { state.multiIndicEnabled },
-                        set: { newVal in
-                            state.multiIndicEnabled = newVal
-                            onToggleMultiIndic(newVal)
-                        }
-                    )
-                )
-                .font(.caption)
             }
 
             // Dictionary & Snippets row

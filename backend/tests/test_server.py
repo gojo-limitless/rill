@@ -282,7 +282,7 @@ class ServerTestBase(unittest.TestCase):
         server.state.status = "ready"
         server.state.stage = "Ready"
         server.state.error = None
-        server.state.stt_engine = "standard"
+        server.state.stt_pack = server.DEFAULT_TINYASR_PACK
         server.state.stt_model_id = server.STANDARD_STT_MODEL_ID
         server.state.stt_model = FakeSTTModel("hello world")
         server.state.llm_model = object()
@@ -441,7 +441,7 @@ class TestHealthEndpoint(ServerTestBase):
         self.assertEqual(body["status"], "loading")
         self.assertEqual(body["stage"], "Loading voice model...")
         self.assertIsNone(body["error"])
-        self.assertEqual(body["stt_engine"], "standard")
+        self.assertEqual(body["stt_pack"], server.DEFAULT_TINYASR_PACK)
         self.assertEqual(body["stt_model"], server.STANDARD_STT_MODEL_ID)
         self.assertEqual(body["llm_model"], server.LLM_MODEL_ID)
 
@@ -775,65 +775,63 @@ class TestReformatEndpoint(ServerTestBase):
 
 
 class TestSwitchSTTEndpoint(ServerTestBase):
-    def test_switch_stt_to_multi_indic_and_back_to_standard(self) -> None:
-        loaded_ids: list[str] = []
+    def test_switch_stt_to_hindi_pack_and_back_to_english(self) -> None:
+        loaded_packs: list[str] = []
 
-        def fake_load_model(model_id: str) -> FakeSTTModel:
-            loaded_ids.append(model_id)
-            return FakeSTTModel(f"from:{model_id}")
+        def fake_model(pack: str, threads: int = 4) -> FakeSTTModel:
+            loaded_packs.append(pack)
+            return FakeSTTModel(f"from:{pack}")
 
         fake_tinyasr = types.ModuleType("tinyasr")
-        fake_tinyasr.Model = lambda pack, threads=4: fake_load_model(f"tinyasr:{pack}")
+        fake_tinyasr.Model = fake_model  # type: ignore[attr-defined]
 
-        fake_modules = make_fake_mlx_audio_modules(fake_load_model)
-        fake_modules["tinyasr"] = fake_tinyasr
-        with mock.patch.dict(sys.modules, fake_modules):
-            resp1 = self.client.post("/switch_stt", json_body={"engine": "multi_indic"})
+        with mock.patch.dict(sys.modules, {"tinyasr": fake_tinyasr}):
+            resp1 = self.client.post("/switch_stt", json_body={"pack": "hi-mr-ur"})
             self.assertEqual(resp1.status_code, 200)
-            self.assertEqual(resp1.json(), {"status": "loading", "engine": "multi_indic"})
+            self.assertEqual(resp1.json(), {"status": "loading", "pack": "hi-mr-ur"})
             _drain_executor()
 
             health1 = self.client.get("/health").json()
             self.assertEqual(health1["status"], "ready")
-            self.assertEqual(health1["stt_engine"], "multi_indic")
-            self.assertEqual(health1["stt_model"], server.MULTI_INDIC_STT_MODEL_ID)
+            self.assertEqual(health1["stt_pack"], "hi-mr-ur")
+            self.assertEqual(health1["stt_model"], "tinyasr:hi-mr-ur")
 
-            resp2 = self.client.post("/switch_stt", json_body={"engine": "standard"})
+            resp2 = self.client.post("/switch_stt", json_body={"pack": "en-es-it-pt"})
             self.assertEqual(resp2.status_code, 200)
-            self.assertEqual(resp2.json(), {"status": "loading", "engine": "standard"})
+            self.assertEqual(resp2.json(), {"status": "loading", "pack": "en-es-it-pt"})
             _drain_executor()
 
             health2 = self.client.get("/health").json()
             self.assertEqual(health2["status"], "ready")
-            self.assertEqual(health2["stt_engine"], "standard")
-            self.assertEqual(health2["stt_model"], server.STANDARD_STT_MODEL_ID)
+            self.assertEqual(health2["stt_pack"], "en-es-it-pt")
+            self.assertEqual(health2["stt_model"], "tinyasr:en-es-it-pt")
 
-        self.assertEqual(loaded_ids, [server.MULTI_INDIC_STT_MODEL_ID, server.STANDARD_STT_MODEL_ID])
+        self.assertEqual(loaded_packs, ["hi-mr-ur", "en-es-it-pt"])
 
-    def test_switch_stt_unknown_engine_defaults_to_standard(self) -> None:
-        fake_modules = make_fake_mlx_audio_modules(lambda mid: FakeSTTModel(mid))
-        with mock.patch.dict(sys.modules, fake_modules):
-            resp = self.client.post("/switch_stt", json_body={"engine": "unknown_engine"})
+    def test_switch_stt_unknown_pack_defaults_to_english(self) -> None:
+        fake_tinyasr = types.ModuleType("tinyasr")
+        fake_tinyasr.Model = lambda pack, threads=4: FakeSTTModel(pack)  # type: ignore[attr-defined]
+        with mock.patch.dict(sys.modules, {"tinyasr": fake_tinyasr}):
+            resp = self.client.post("/switch_stt", json_body={"pack": "unknown_pack"})
             self.assertEqual(resp.status_code, 200)
-            # Already on standard & ready -> no-op guard keeps it ready
-            self.assertEqual(resp.json(), {"status": "ready", "engine": "standard"})
-            self.assertEqual(server.state.stt_engine, "standard")
-            self.assertEqual(server.state.stt_model_id, server.STANDARD_STT_MODEL_ID)
+            self.assertEqual(resp.json(), {"status": "ready", "pack": "en-es-it-pt"})
+            self.assertEqual(server.state.stt_pack, "en-es-it-pt")
 
     def test_switch_stt_load_failure_sets_error_state(self) -> None:
-        def failing_load(_model_id: str) -> None:
+        def failing_model(_pack: str, threads: int = 4) -> None:
             raise RuntimeError("network unreachable")
 
-        fake_modules = make_fake_mlx_audio_modules(failing_load)
-        with mock.patch.dict(sys.modules, fake_modules), mock.patch("traceback.print_exc"):
-            resp = self.client.post("/switch_stt", json_body={"engine": "multi_indic"})
+        fake_tinyasr = types.ModuleType("tinyasr")
+        fake_tinyasr.Model = failing_model  # type: ignore[attr-defined]
+        with mock.patch.dict(sys.modules, {"tinyasr": fake_tinyasr}), mock.patch("traceback.print_exc"):
+            resp = self.client.post("/switch_stt", json_body={"pack": "ta-te-kn-ml"})
             self.assertEqual(resp.status_code, 200)
             _drain_executor()
 
         health = self.client.get("/health").json()
         self.assertEqual(health["status"], "error")
-        self.assertEqual(health["error"], "Voice model switch failed")
-        self.assertIn("Voice model switch failed", health["stage"])
+        self.assertEqual(health["error"], "Voice pack switch failed")
+        self.assertIn("Voice pack switch failed", health["stage"])
 
 
 # ---------------------------------------------------------------------------
@@ -920,16 +918,14 @@ class TestErrorHandlingAndWrappers(ServerTestBase):
             out = server._clean_text("hello world", mode="auto")
         self.assertEqual(out, "hello world")
 
-    def test_transcribe_audio_fallback_when_model_lacks_generate(self) -> None:
-        server.state.stt_model = object()  # no `.generate` attribute
+    def test_transcribe_audio_uses_tinyasr_transcribe(self) -> None:
+        class TinyMock:
+            def transcribe(self, path: str, language: Optional[str] = None) -> FakeSTTResult:
+                return FakeSTTResult(f"tiny:{language}")
 
-        def fake_gen(model: Any, audio_path: str, verbose: bool = False) -> FakeSTTResult:
-            return FakeSTTResult("fallback transcription")
-
-        fake_modules = make_fake_mlx_audio_modules(lambda _: None, generate_transcription_fn=fake_gen)
-        with mock.patch.dict(sys.modules, fake_modules):
-            text = server._transcribe_audio("/tmp/fake.wav")
-        self.assertEqual(text, "fallback transcription")
+        server.state.stt_pack = "en-es-it-pt"
+        server.state.stt_model = TinyMock()
+        self.assertEqual(server._transcribe_audio("/tmp/fake.wav"), "tiny:en")
 
 
 if __name__ == "__main__":
