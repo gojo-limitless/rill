@@ -7,13 +7,37 @@
 [![Tests & Security CI](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml/badge.svg)](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-4CEB8F.svg)](LICENSE)
 
-**Fast, private voice dictation for Mac — speak naturally, clean up automatically, and paste anywhere on-device.**
+**Fast, private voice dictation for Mac — powered by Telegram TinyASR (~30 MB, ~60 ms) + local Qwen 2.5 cleanup. English + 13 Indian languages, 100% on-device.**
 
-Hold a key, speak naturally, release — Rill transcribes your voice, removes filler words, fixes punctuation and grammar, formats lists automatically, and pastes straight into your active app in a fraction of a second. 100% on-device with zero subscriptions and zero cloud uploads.
+Hold a key, speak naturally, release — Rill transcribes your speech in **~60 ms**, strips filler words, fixes punctuation and grammar, formats spoken lists into clean bullets, and pastes straight at your cursor. Zero subscriptions, zero cloud uploads, zero Terminal setup.
 
 ![Rill 5-Second Demo](assets/rill-demo.gif)
 
-![Rill Floating Dictation HUD](assets/hud-pill.jpg)
+---
+
+## Why Use Rill?
+
+Most voice dictation apps either charge **$12–$19/month** and upload your voice (and even screen screenshots) to cloud servers, or download bulky 1.5–3 GB local models that slow down your Mac.
+
+**Rill** pairs **Telegram's TinyASR** (INT4 Zipformer in Rust with ARM NEON SIMD, Apache 2.0) with **Qwen 2.5 1.5B (4-bit)** on Apple Silicon MLX:
+
+- **30× Smaller Voice Models**: Each TinyASR language pack is only **~30–37 MB** (SHA-256 verified) instead of 1–3 GB.
+- **Instant ~60 ms Voice Recognition**: Transcribes on Apple Silicon CPU in ~60 ms, leaving your GPU completely free for writing cleanup and your other apps.
+- **English + 13 Indian Languages**: Switch in one click between **English**, **Hindi / Marathi / Urdu**, **Hindi → English**, **Hinglish (Roman)**, **Tamil / Telugu / Kannada / Malayalam**, and **Gujarati / Bengali / Punjabi / Odia / Assamese** — each pack downloads on-demand in ~2 seconds.
+- **100% On-Device & Free Forever**: Works on a plane with Wi-Fi off. Zero telemetry, zero accounts, zero subscriptions.
+
+### Real Apple M5 Benchmark
+
+| Metric (5 real-world clips, Apple M5) | Telegram TinyASR (`en-es-it-pt`) | Qwen3-ASR (`0.6B-8bit`) |
+| :--- | ---: | ---: |
+| **Voice Model Download Size** | **30.7 MB** | 1,010 MB |
+| **Model Load Time** | **0.185 s** | 1.447 s |
+| **Average Warm STT Latency** | **60.0 ms** | 235.3 ms |
+| **End-to-End (STT + Qwen 2.5 Cleanup)** | **374.5 ms** | 540.9 ms |
+| **Voice Engine Memory (RSS)** | **179 MB** | 437 MB |
+| **Cloud Data Sent** | **0 bytes** | 0 bytes |
+
+![Rill Obsidian Dynamic Island HUD](assets/hud-pill.jpg)
 
 ---
 
@@ -29,7 +53,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
    > - **No Terminal:** Click **Done** on the popup → open **System Settings → Privacy & Security** → scroll to the bottom → click **"Open Anyway"** next to *"Rill was blocked"*.
    > - **Or 1-line Terminal fix:** `xattr -cr /Applications/Rill.app`
 4. Follow the built-in **4-step Setup Walkthrough**:
-   - **Automatic Local AI Setup** — Rill automatically sets up its local runtime and downloads the voice & writing models (~910 MB once, no Terminal or Homebrew required).
+   - **Automatic Local AI Setup** — Rill automatically sets up its local runtime and downloads the lightweight voice & writing models (no Terminal or Homebrew required).
    - **One-Click Permissions** — Grant Microphone & Accessibility right from the walkthrough.
    - **Interactive Try-It Box** — Test your first dictation on the spot and you're ready!
 
@@ -57,13 +81,18 @@ open Rill.app
 
 - **Push-to-Talk & Hands-Free Toggle**: Hold **Right Option (`⌥`)** to dictate, or tap **`⌥ + Space`** to start/stop (`Esc` cancels).
 - **Direct Paste to Cursor + Clipboard Copy**: Inserts polished text straight where your cursor is while keeping a copy in your clipboard (toggleable).
-- **Frosted-Glass Floating HUD**: Native macOS vibrancy pill with a live voice equalizer, purple **Edit Selection** state, and a clean **Pasted** confirmation that never steals focus.
-- **English + 13 Indian Languages (~30 MB Packs)**: Powered 100% by **Telegram TinyASR** — switch seamlessly between **English**, **Hindi / Marathi / Urdu**, **Hindi → English**, **Hinglish (Roman)**, **Tamil / Telugu / Kannada / Malayalam**, and **Gujarati / Bengali / Punjabi / Odia / Assamese** (~30–37 MB each, SHA-256 verified, downloaded on-demand in ~2s).
-- **Smart Auto-Formatting**: Automatically formats enumerated speech (*"three things I need to do..."*, *"first..., second..., third..."*) into clean bullet points while keeping everyday sentences as plain text.
+- **Obsidian Dynamic Island HUD**: Sleek matte-black floating capsule with diffused emerald/violet ambient under-glow, live 11-bar equalizer, and zero focus stealing.
+- **English + 13 Indian Languages (~30 MB Packs)**: Powered 100% by **Telegram TinyASR** — switch seamlessly from the menu bar between:
+  - **English** (`en-es-it-pt`, 30.7 MB)
+  - **Hindi / Marathi / Urdu** (`hi-mr-ur`, 30.4 MB — auto-detects within pack)
+  - **Hindi → English** & **Hinglish (Roman)**
+  - **Tamil / Telugu / Kannada / Malayalam** (`ta-te-kn-ml`, 37.0 MB — auto-detects within pack)
+  - **Gujarati / Bengali / Punjabi / Odia / Assamese** (`gu-bn-pa-si-or-as`, 36.5 MB — auto-detects within pack)
+- **Smart Auto-Formatting**: Automatically formats enumerated speech (*"three things I need to do..."*, *"first..., second..., third..."*) into clean bullet points while keeping everyday sentences as plain text — and never answers dictated questions.
 - **Smart Tone (App-Aware)**: Silently adapts punctuation and tone to the app you're typing in — casual in **Slack / Messages / WhatsApp**, structured in **Mail**, and symbol-preserving in **Cursor / VS Code / Terminal**.
 - **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an edit instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place on-device.
 - **Dictionary & Voice Snippets**: Teach Rill names, brands, or technical terms, and set up instant spoken shortcuts (*"my calendly"* → link, *"pr checklist"* → template).
-- **Clean Menu Bar UI + On-Demand Logs**: Non-technical popover with recent dictations and a tiny logs icon tucked into the footer.
+- **Scrollable History + Zero-CLI Controls**: Scroll through your last 25 dictations, copy or clear in one click, reset Accessibility without Terminal (`↺`), reopen the Setup Guide (`?`), or inspect technical logs (`▤`).
 
 ![Rill Menu Bar Popover](assets/menubar-popover.jpg)
 
@@ -77,18 +106,12 @@ open Rill.app
 | **`⌥ + Space`** | Toggle start / stop recording |
 | **`Esc`** | Cancel an active toggle recording |
 
-### macOS Permissions
-Rill requests two macOS permissions:
-1. **Microphone** — to listen to your voice locally.
-2. **Accessibility** — to detect global shortcuts, read highlighted text for Speak-to-Edit, and paste (`Cmd+V`) at your cursor.
-
 ---
 
 ## Under the Hood
 
-Rill runs two open-source models natively on Apple Silicon unified memory via [MLX](https://github.com/ml-explore/mlx), paired with a lightweight native Swift / SwiftUI macOS app:
-- **Voice Recognition**: **Telegram TinyASR** (Apache 2.0, ~30–37 MB SHA-256-verified packs, ~100 MB RAM, ~60 ms on Apple Silicon — English + 13 Indian languages)
-- **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit` via MLX
+- **Voice Recognition**: **Telegram TinyASR** (Apache 2.0, ~30–37 MB SHA-256-verified packs, ~100 MB RAM, ~60 ms on Apple Silicon)
+- **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit` via [MLX](https://github.com/ml-explore/mlx) (with a deterministic lexical fidelity guard so dictated questions are never answered)
 - **Privacy**: 100% on-device — 0 bytes sent to external servers.
 
 ```text
@@ -96,20 +119,9 @@ rill/
 ├── app/                 # Native macOS Swift / SwiftUI menu-bar app
 ├── backend/             # Local FastAPI engine (Telegram TinyASR + MLX Qwen 2.5)
 ├── build_app.sh         # Builds & packages Rill.app (with AppIcon.icns)
-├── build_dmg.sh         # Packages Rill-<version>-AppleSilicon.dmg
-└── assets/              # App logo & UI previews
+├── build_dmg.sh         # Packages Rill-<version>-AppleSilicon.dmg + SHA256SUMS.txt
+└── assets/              # App logo, demo video & UI previews
 ```
-
----
-
-## Roadmap
-
-- [x] Native macOS menu-bar app + frosted-glass floating HUD
-- [x] One-click `.dmg` installer package
-- [x] Smart auto-bullets, Smart Tone, Speak-to-Edit, Dictionary & Voice Snippets
-- [x] Multilingual voice recognition (Qwen3-ASR 0.6B — 30+ languages)
-- [ ] Homebrew Cask formula (`brew install --cask rill`)
-- [ ] Windows & iOS companion clients
 
 ---
 
@@ -117,7 +129,7 @@ rill/
 
 - **100% On-Device**: Zero audio or text is ever sent to cloud APIs.
 - **Hardened Local Engine**: Ephemeral localhost port, per-session 256-bit Bearer token, DNS-rebinding & CSRF protection, password-field exclusion, and private `0600` logs (`~/Library/Logs/Rill/backend.log`).
-- **Continuous Audits**: Automated **CodeQL (Python & Swift)**, **Ruff security linting**, **Dependabot**, and **58 unit/security regression tests** run in GitHub Actions.
+- **Continuous Audits**: Automated **CodeQL (Python & Swift)**, **Ruff security linting**, **Dependabot**, and **59 unit/security regression tests** run in GitHub Actions.
 - **Verifiable Releases**: Every `.dmg` ships with `SHA256SUMS.txt` (`shasum -a 256 -c SHA256SUMS.txt`). See [SECURITY.md](SECURITY.md) for responsible disclosure.
 
 ---
