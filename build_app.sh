@@ -62,6 +62,14 @@ if [ -f "$MENUBAR_PNG" ]; then
     cp "$MENUBAR_PNG" "$APP_BUNDLE/Contents/Resources/MenuBarIcon@2x.png"
 fi
 
+# Bundle backend files so Rill.app works standalone when installed from .dmg
+mkdir -p "$APP_BUNDLE/Contents/Resources/backend"
+cp "$ROOT_DIR/backend/server.py" "$APP_BUNDLE/Contents/Resources/backend/"
+cp "$ROOT_DIR/backend/pyproject.toml" "$APP_BUNDLE/Contents/Resources/backend/"
+if [ -f "$ROOT_DIR/backend/uv.lock" ]; then
+    cp "$ROOT_DIR/backend/uv.lock" "$APP_BUNDLE/Contents/Resources/backend/"
+fi
+
 cat > "$APP_BUNDLE/Contents/Info.plist" <<'EOF'
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">

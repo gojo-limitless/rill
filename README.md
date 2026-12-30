@@ -4,73 +4,55 @@
 
 # Rill
 
-**Sub-second, 100% local voice-to-cursor dictation for Apple Silicon — powered by MLX (NVIDIA Parakeet + Qwen).**
+**Fast, private voice dictation for Mac — speak naturally, clean up automatically, and paste anywhere on-device.**
 
-Hold a key, speak naturally, release — Rill transcribes your speech, removes filler words, fixes grammar and punctuation, formats lists automatically, and pastes directly at your cursor in **~250–350 ms**. Zero subscriptions, zero telemetry, zero cloud APIs.
+Hold a key, speak naturally, release — Rill transcribes your voice, removes filler words, fixes punctuation and grammar, formats lists automatically, and pastes straight into your active app in a fraction of a second. 100% on-device with zero subscriptions and zero cloud uploads.
 
 ![Rill Floating Dictation HUD](assets/hud-pill.jpg)
 
 ---
 
-## Why Rill?
+## Install (macOS 14+ · Apple Silicon)
 
-Most dictation apps either charge $12–$19/mo and send your audio (and screen) to cloud servers, or wrap slow local models without real grammar cleanup. **Rill** runs **NVIDIA Parakeet TDT 0.6B** + **Qwen 2.5 1.5B (4-bit)** natively on Apple Silicon unified memory via [MLX](https://github.com/ml-explore/mlx), paired with a lightweight native macOS SwiftUI app.
+### Option 1: Download DMG (Easiest)
 
-| Metric (Apple M5, 16 GB) | Latency |
-| :--- | :--- |
-| Speech-to-Text (`parakeet-tdt-0.6b-v2`) | **~105 – 175 ms** |
-| Grammar, Filler & List Cleanup (`Qwen2.5-1.5B-Instruct-4bit`) | **~120 – 180 ms** |
-| **Total end-to-end (release key → pasted at cursor)** | **~230 – 355 ms** |
-| Cloud data transmitted | **0 bytes** |
+1. Download **`Rill-0.2.0-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+2. Open the `.dmg` and drag **Rill** into **Applications**.
+3. Make sure [`uv`](https://docs.astral.sh/uv/) and `ffmpeg` are installed (`brew install uv ffmpeg`), then open **Rill** from Applications.
+   *(Because Rill is open-source and not notarized with a paid Apple Developer ID yet, right-click → **Open** on first launch if macOS Gatekeeper asks.)*
+
+On first launch, Rill automatically sets up its on-device AI engine and downloads the open-source voice & writing models into your local cache (`~/.cache/huggingface`). Every launch after that is ready in seconds and runs completely offline.
+
+### Option 2: Build from Source
+
+```bash
+git clone https://github.com/gojo-limitless/rill.git
+cd rill
+
+# 1. Install local engine dependencies
+cd backend && uv sync --python 3.11 && cd ..
+
+# 2. Build Rill.app (or ./build_dmg.sh to package a .dmg)
+./build_app.sh
+
+# 3. Launch
+open Rill.app
+```
 
 ---
 
 ## Features
 
 - **Push-to-Talk & Hands-Free Toggle**: Hold **Right Option (`⌥`)** to dictate, or tap **`⌥ + Space`** to start/stop (`Esc` cancels).
-- **Direct Paste to Cursor + Clipboard Copy**: Inserts cleaned text straight into whatever app is focused while keeping a copy in your clipboard (toggleable).
-- **Frosted-Glass Floating HUD Pill**: Real macOS vibrancy (`NSVisualEffectView`), glowing coral mic orb, 11-bar live equalizer waveform, and a crisp `Pasted · 240ms` confirmation that never steals focus.
-- **Smart Auto-Formatting**: Automatically formats enumerated speech (*"three things I need to do..."*, *"first..., second..., third..."*) into clean markdown bullet points while keeping normal sentences as plain text.
-- **Automatic App-Aware Tone**: Detects the frontmost app (`NSWorkspace`) and adapts cleanup automatically — casual in **Slack / Messages / Discord**, structured in **Mail / Superhuman**, and symbol/camelCase-preserving in **Cursor / VS Code / Terminal**.
-- **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place — 100% offline.
-- **Custom Vocabulary & Voice Snippets**: Teach Rill names, technical terms (`kubectl`, `mlx-lm`, `Sarvam`), and instant spoken expansions (*"my calendly"* → link, *"pr checklist"* → template).
-- **Recent History & Live Speed Stats**: View recent dictations, per-stage latencies, and word counts right from the menu bar popover.
+- **Direct Paste to Cursor + Clipboard Copy**: Inserts polished text straight where your cursor is while keeping a copy in your clipboard (toggleable).
+- **Frosted-Glass Floating HUD**: Native macOS vibrancy pill with a live voice equalizer, purple **Edit Selection** state, and a clean **Pasted** confirmation that never steals focus.
+- **Smart Auto-Formatting**: Automatically formats enumerated speech (*"three things I need to do..."*, *"first..., second..., third..."*) into clean bullet points while keeping everyday sentences as plain text.
+- **Smart Tone (App-Aware)**: Silently adapts punctuation and tone to the app you're typing in — casual in **Slack / Messages / WhatsApp**, structured in **Mail**, and symbol-preserving in **Cursor / VS Code / Terminal**.
+- **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an edit instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place on-device.
+- **Dictionary & Voice Snippets**: Teach Rill names, brands, or technical terms, and set up instant spoken shortcuts (*"my calendly"* → link, *"pr checklist"* → template).
+- **Clean Menu Bar UI + On-Demand Logs**: Non-technical popover with recent dictations and a tiny logs icon tucked into the footer.
 
 ![Rill Menu Bar Popover](assets/menubar-popover.jpg)
-
----
-
-## Quick Start (macOS 14+ / Apple Silicon)
-
-### Prerequisites
-- Apple Silicon Mac (M1 / M2 / M3 / M4 / M5) running macOS 14+
-- [`uv`](https://docs.astral.sh/uv/) and `ffmpeg` (`brew install uv ffmpeg`)
-- Xcode Command Line Tools (`xcode-select --install`)
-
-### Install & Run
-
-```bash
-git clone https://github.com/gojo-limitless/rill.git
-cd rill
-
-# 1. Install local MLX backend dependencies
-cd backend && uv sync --python 3.11 && cd ..
-
-# 2. Build the native macOS app bundle
-./build_app.sh
-
-# 3. Launch Rill
-open Rill.app
-```
-
-On first launch, Rill downloads `mlx-community/parakeet-tdt-0.6b-v2` and `mlx-community/Qwen2.5-1.5B-Instruct-4bit` into your local Hugging Face cache (`~/.cache/huggingface`). Every launch after that loads in a few seconds and runs completely offline.
-
-### macOS Permissions
-Rill needs two macOS permissions:
-1. **Microphone** — to capture your voice locally.
-2. **Accessibility** — to listen for global hotkeys, detect highlighted text for Speak-to-Edit, and paste (`Cmd+V`) at your cursor.
-
-> **Tip:** If you rebuild `Rill.app` locally and Accessibility appears enabled but won't paste, click **"Reset & Re-request Accessibility"** in Rill's menu bar popover (or run `tccutil reset Accessibility com.local.rill`) and drag `Rill.app` into **System Settings → Privacy & Security → Accessibility**.
 
 ---
 
@@ -82,44 +64,37 @@ Rill needs two macOS permissions:
 | **`⌥ + Space`** | Toggle start / stop recording |
 | **`Esc`** | Cancel an active toggle recording |
 
+### macOS Permissions
+Rill requests two macOS permissions:
+1. **Microphone** — to listen to your voice locally.
+2. **Accessibility** — to detect global shortcuts, read highlighted text for Speak-to-Edit, and paste (`Cmd+V`) at your cursor.
+
 ---
 
-## Architecture
+## Under the Hood
+
+Rill runs two open-source models natively on Apple Silicon unified memory via [MLX](https://github.com/ml-explore/mlx), paired with a lightweight native Swift / SwiftUI macOS app:
+- **Voice Recognition**: `mlx-community/parakeet-tdt-0.6b-v2` (NVIDIA Parakeet TDT 0.6B)
+- **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit`
+- **Privacy**: 100% on-device — 0 bytes sent to external servers.
 
 ```text
 rill/
-├── app/                     # Native macOS Swift / SwiftUI menu-bar app
-│   ├── Package.swift
-│   └── Sources/Rill/
-│       ├── RillApp.swift          # App lifecycle, dictation flow & quick actions
-│       ├── HotkeyManager.swift    # Global push-to-talk & toggle hotkeys
-│       ├── AudioRecorder.swift    # AVAudioEngine 16kHz mono PCM capture + silence guard
-│       ├── OverlayPanel.swift     # Non-activating floating HUD pill + action chips
-│       ├── PasteManager.swift     # AXSelectedText reader + reliable Cmd+V / Cmd+Z
-│       ├── MenuBarPopoverView.swift
-│       ├── SnippetsAndVocabView.swift
-│       ├── BackendManager.swift   # Local MLX server lifecycle & HTTP client
-│       └── AppState.swift
-├── backend/                 # Local MLX inference server (127.0.0.1:8765)
-│   ├── pyproject.toml
-│   └── server.py            # FastAPI + single-thread MLX worker (Parakeet + Qwen)
-├── build_app.sh             # Builds & packages Rill.app
-└── assets/                  # UI previews
+├── app/                 # Native macOS Swift / SwiftUI menu-bar app
+├── backend/             # Local MLX FastAPI engine (Parakeet + Qwen)
+├── build_app.sh         # Builds & packages Rill.app (with AppIcon.icns)
+├── build_dmg.sh         # Packages Rill-<version>-AppleSilicon.dmg
+└── assets/              # App logo & UI previews
 ```
-
-### Configuration (Environment Variables)
-- `RILL_STT_MODEL` (default: `mlx-community/parakeet-tdt-0.6b-v2`)
-- `RILL_LLM_MODEL` (default: `mlx-community/Qwen2.5-1.5B-Instruct-4bit`)
-- `RILL_PORT` (default: `8765`)
 
 ---
 
 ## Roadmap
 
-- [x] Native macOS menu-bar app + floating HUD pill
-- [x] Sub-second local MLX Parakeet + Qwen cleanup pipeline
-- [x] Smart auto-bullets, App-Aware Tone, Speak-to-Edit, Custom Dictionary & Snippets
-- [ ] Multilingual model switcher (Whisper Large v3 Turbo for Indian English / Hinglish / 99+ languages)
+- [x] Native macOS menu-bar app + frosted-glass floating HUD
+- [x] One-click `.dmg` installer package
+- [x] Smart auto-bullets, Smart Tone, Speak-to-Edit, Dictionary & Voice Snippets
+- [ ] Multilingual model option (Whisper Large v3 Turbo for Indian English / Hinglish / 99+ languages)
 - [ ] Homebrew Cask formula (`brew install --cask rill`)
 - [ ] Windows & iOS companion clients
 

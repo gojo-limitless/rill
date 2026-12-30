@@ -41,7 +41,7 @@ final class BackendManager {
                 startPolling()
                 return
             }
-            launchServerProcess()
+            await prepareAndLaunchServer()
             startPolling()
         }
     }
@@ -55,47 +55,126 @@ final class BackendManager {
         process = nil
     }
 
-    private func resolveBackendDir() -> URL {
+    private func resolveBackendSourceDir() -> URL {
         if let envPath = ProcessInfo.processInfo.environment["RILL_BACKEND_DIR"],
            FileManager.default.fileExists(atPath: envPath) {
             return URL(fileURLWithPath: envPath)
         }
 
+        // 1. Sibling `backend/` next to the `.app` bundle (repo/dev layout)
         let bundleDir = Bundle.main.bundleURL.deletingLastPathComponent()
         let siblingBackend = bundleDir.appendingPathComponent("backend")
         if FileManager.default.fileExists(atPath: siblingBackend.appendingPathComponent("server.py").path) {
             return siblingBackend
         }
 
-        let execParent = Bundle.main.bundleURL
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-            .deletingLastPathComponent()
-        let devBackend = execParent.appendingPathComponent("backend")
-        if FileManager.default.fileExists(atPath: devBackend.appendingPathComponent("server.py").path) {
-            return devBackend
+        // 2. Bundled `Contents/Resources/backend` (standalone `.dmg` / `/Applications/Rill.app`)
+        if let resBackend = Bundle.main.resourceURL?.appendingPathComponent("backend"),
+           FileManager.default.fileExists(atPath: resBackend.appendingPathComponent("server.py").path) {
+            return resBackend
         }
 
         return URL(fileURLWithPath: "/Users/soulpredator/.gemini/antigravity/scratch/rill/backend")
     }
 
-    private func launchServerProcess() {
-        let backendDir = resolveBackendDir()
-        let pythonURL = backendDir.appendingPathComponent(".venv/bin/python")
-        let serverURL = backendDir.appendingPathComponent("server.py")
+    private func appSupportDir() -> URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
+        return base.appendingPathComponent("Rill", isDirectory: true)
+    }
 
-        guard FileManager.default.fileExists(atPath: pythonURL.path),
-              FileManager.default.fileExists(atPath: serverURL.path) else {
-            DispatchQueue.main.async {
-                self.onStatusChange?(.error("Backend not found at \(backendDir.path)"))
+    private func prepareAndLaunchServer() async {
+        let sourceDir = resolveBackendSourceDir()
+        let serverURL = sourceDir.appendingPathComponent("server.py")
+
+        guard FileManager.default.fileExists(atPath: serverURL.path) else {
+            await MainActor.run {
+                self.onStatusChange?(.error("Voice engine files missing"))
             }
             return
         }
 
+        // Prefer existing local .venv next to server.py (dev mode), otherwise use ~/Library/Application Support/Rill/.venv
+        let siblingVenvPython = sourceDir.appendingPathComponent(".venv/bin/python")
+        let workDir: URL
+        let pythonURL: URL
+
+        if FileManager.default.fileExists(atPath: siblingVenvPython.path) {
+            workDir = sourceDir
+            pythonURL = siblingVenvPython
+        } else {
+            let supportDir = appSupportDir()
+            let supportBackend = supportDir.appendingPathComponent("backend", isDirectory: true)
+            let supportVenvPython = supportBackend.appendingPathComponent(".venv/bin/python")
+
+            try? FileManager.default.createDirectory(at: supportBackend, withIntermediateDirectories: true)
+
+            // Keep server.py & pyproject.toml synced from the app bundle
+            for filename in ["server.py", "pyproject.toml", "uv.lock"] {
+                let src = sourceDir.appendingPathComponent(filename)
+                let dst = supportBackend.appendingPathComponent(filename)
+                if FileManager.default.fileExists(atPath: src.path) {
+                    try? FileManager.default.removeItem(at: dst)
+                    try? FileManager.default.copyItem(at: src, to: dst)
+                }
+            }
+
+            if !FileManager.default.fileExists(atPath: supportVenvPython.path) {
+                await MainActor.run {
+                    self.onStatusChange?(.loading("Setting up Local AI (first run)..."))
+                }
+                let ok = bootstrapEnvironment(in: supportBackend)
+                if !ok {
+                    await MainActor.run {
+                        self.onStatusChange?(.error("First-run setup needs uv or Python 3.11+"))
+                    }
+                    return
+                }
+            }
+
+            workDir = supportBackend
+            pythonURL = supportVenvPython
+        }
+
+        launchServerProcess(
+            pythonURL: pythonURL,
+            serverURL: workDir.appendingPathComponent("server.py"),
+            workDir: workDir
+        )
+    }
+
+    private func bootstrapEnvironment(in dir: URL) -> Bool {
+        let logPath = "/tmp/rill_backend.log"
+        FileManager.default.createFile(atPath: logPath, contents: nil)
+        let logHandle = FileHandle(forWritingAtPath: logPath)
+        logHandle?.seekToEndOfFile()
+
+        let uvCandidates = ["/opt/homebrew/bin/uv", "/usr/local/bin/uv", "\(NSHomeDirectory())/.local/bin/uv"]
+        if let uvPath = uvCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
+            let proc = Process()
+            proc.executableURL = URL(fileURLWithPath: uvPath)
+            proc.arguments = ["sync", "--python", "3.11"]
+            proc.currentDirectoryURL = dir
+            var env = ProcessInfo.processInfo.environment
+            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(NSHomeDirectory())/.local/bin:\(env["PATH"] ?? "/usr/bin:/bin")"
+            proc.environment = env
+            proc.standardOutput = logHandle ?? FileHandle.nullDevice
+            proc.standardError = logHandle ?? FileHandle.nullDevice
+            do {
+                try proc.run()
+                proc.waitUntilExit()
+                return proc.terminationStatus == 0
+            } catch {
+                return false
+            }
+        }
+        return false
+    }
+
+    private func launchServerProcess(pythonURL: URL, serverURL: URL, workDir: URL) {
         let proc = Process()
         proc.executableURL = pythonURL
         proc.arguments = [serverURL.path]
-        proc.currentDirectoryURL = backendDir
+        proc.currentDirectoryURL = workDir
 
         var env = ProcessInfo.processInfo.environment
         let existingPath = env["PATH"] ?? "/usr/bin:/bin"
@@ -119,7 +198,7 @@ final class BackendManager {
             self.process = proc
         } catch {
             DispatchQueue.main.async {
-                self.onStatusChange?(.error("Failed to launch engine: \(error.localizedDescription)"))
+                self.onStatusChange?(.error("Failed to launch Local AI: \(error.localizedDescription)"))
             }
         }
     }
