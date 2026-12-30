@@ -240,6 +240,9 @@ final class AppState: ObservableObject {
     @Published var history: [DictationHistoryItem] = [] {
         didSet { saveCodable(history, key: "rill.history") }
     }
+    @Published var lifetimeWordsDictated: Int = 0 {
+        didSet { UserDefaults.standard.set(lifetimeWordsDictated, forKey: "rill.lifetimeWordsDictated") }
+    }
 
     @Published var hasMicrophonePermission: Bool = false
     @Published var hasAccessibilityPermission: Bool = false
@@ -249,6 +252,29 @@ final class AppState: ObservableObject {
 
     var totalWordsDictated: Int {
         history.reduce(0) { $0 + $1.formattedText.split(separator: " ").count }
+    }
+
+    var milestoneInfo: (badge: String, nextTarget: Int, progress: Double) {
+        let count = lifetimeWordsDictated
+        let tiers: [(min: Int, next: Int, label: String)] = [
+            (0, 100, "First Spark"),
+            (100, 500, "In the Flow"),
+            (500, 1_000, "Smooth Talker"),
+            (1_000, 5_000, "1K Club"),
+            (5_000, 10_000, "5K Writer"),
+            (10_000, 25_000, "10K Author"),
+            (25_000, 50_000, "25K Novelist"),
+            (50_000, 100_000, "50K Legend"),
+            (100_000, 250_000, "100K Master")
+        ]
+        for tier in tiers.reversed() {
+            if count >= tier.min {
+                let span = Double(max(1, tier.next - tier.min))
+                let pct = min(1.0, max(0.0, Double(count - tier.min) / span))
+                return (tier.label, tier.next, pct)
+            }
+        }
+        return ("First Spark", 100, 0.0)
     }
 
     var averageLatencyMs: Int? {
@@ -299,10 +325,17 @@ final class AppState: ObservableObject {
         if let savedHistory: [DictationHistoryItem] = loadCodable(key: "rill.history") {
             self.history = savedHistory
         }
+        let savedLifetime = d.integer(forKey: "rill.lifetimeWordsDictated")
+        let historyWords = self.history.reduce(0) { $0 + $1.formattedText.split(whereSeparator: { $0.isWhitespace }).count }
+        self.lifetimeWordsDictated = max(savedLifetime, historyWords)
         self.hasCompletedOnboarding = d.bool(forKey: "rill.hasCompletedOnboarding")
     }
 
     func recordHistory(_ item: DictationHistoryItem) {
+        let addedWords = item.formattedText.split(whereSeparator: { $0.isWhitespace }).count
+        if addedWords > 0 {
+            lifetimeWordsDictated += addedWords
+        }
         history.insert(item, at: 0)
         if history.count > 25 {
             history = Array(history.prefix(25))

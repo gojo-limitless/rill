@@ -127,6 +127,44 @@ struct MenuBarPopoverView: View {
                     .font(.caption)
             }
 
+            // Lifetime Words & Milestone Card
+            let milestone = state.milestoneInfo
+            VStack(alignment: .leading, spacing: 5) {
+                HStack(alignment: .firstTextBaseline) {
+                    Image(systemName: "trophy.fill")
+                        .font(.system(size: 10.5))
+                        .foregroundColor(.green)
+                    Text("\(state.lifetimeWordsDictated.formatted()) words")
+                        .font(.caption.weight(.semibold).monospacedDigit())
+                    Text("all-time")
+                        .font(.system(size: 10))
+                        .foregroundColor(.secondary)
+                    Spacer()
+                    Text(milestone.badge)
+                        .font(.system(size: 9.5, weight: .semibold))
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Color.green.opacity(0.14)))
+                        .foregroundColor(.green)
+                }
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule()
+                            .fill(Color.secondary.opacity(0.16))
+                            .frame(height: 3.5)
+                        Capsule()
+                            .fill(Color.green.opacity(0.85))
+                            .frame(width: max(4, geo.size.width * milestone.progress), height: 3.5)
+                    }
+                }
+                .frame(height: 3.5)
+            }
+            .padding(.horizontal, 8)
+            .padding(.vertical, 7)
+            .background(Color.secondary.opacity(0.08))
+            .cornerRadius(7)
+            .help("\(max(0, milestone.nextTarget - state.lifetimeWordsDictated).formatted()) words to \(milestone.nextTarget.formatted()) milestone")
+
             // Dictionary & Snippets row
             Button(action: onOpenDictionary) {
                 HStack {
@@ -192,9 +230,6 @@ struct MenuBarPopoverView: View {
                             .font(.caption2.weight(.semibold))
                             .foregroundColor(.secondary)
                         Spacer()
-                        Text("\(state.totalWordsDictated) words")
-                            .font(.caption2)
-                            .foregroundColor(.secondary)
                         Button("Clear") {
                             state.history.removeAll()
                         }
