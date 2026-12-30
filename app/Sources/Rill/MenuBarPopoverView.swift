@@ -118,10 +118,9 @@ struct MenuBarPopoverView: View {
 
             // Smart Toggles
             VStack(alignment: .leading, spacing: 7) {
-                Toggle("Professional polish (rewrite rough English)", isOn: $state.professionalPolish)
+                Toggle("Rewrite", isOn: $state.professionalPolish)
                     .font(.caption)
-                Toggle("Smart tone (adapts to Mail, Chat & Notes)", isOn: $state.appAwareTone)
-                    .font(.caption)
+                    .help("Rewrite rough or broken English into clear, professional writing")
                 Toggle("Speak-to-edit highlighted text", isOn: $state.speakToEditEnabled)
                     .font(.caption)
                 Toggle("Keep dictated text in clipboard", isOn: $state.keepInClipboard)
@@ -309,7 +308,7 @@ struct HistoryCardView: View {
                         .font(.system(size: 9.5))
                         .foregroundColor(.secondary)
                     if item.mode == "polish" {
-                        Text("Polished")
+                        Text("Rewritten")
                             .font(.system(size: 8.5, weight: .medium))
                             .padding(.horizontal, 4)
                             .padding(.vertical, 1)
@@ -330,7 +329,7 @@ struct HistoryCardView: View {
                             .foregroundColor(.secondary)
                     }
                     .buttonStyle(.plain)
-                    .help("Polish professionally & copy to clipboard")
+                    .help("Rewrite professionally & copy to clipboard")
                 }
                 Button {
                     NSPasteboard.general.clearContents()

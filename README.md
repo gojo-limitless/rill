@@ -77,7 +77,7 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 ### macOS (14+ · Apple Silicon)
 
-1. Download **`Rill-0.7.1-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.8.0-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
@@ -93,10 +93,10 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 ### Linux (Ubuntu 20.04 LTS / 22.04 LTS / 24.04 LTS+)
 
-1. Download **`rill_0.7.1_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`rill_0.8.0_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Install with one command (automatically pulls GTK3, PortAudio, `xclip`, and `xdotool`):
    ```bash
-   sudo apt install ./rill_0.7.1_amd64.deb
+   sudo apt install ./rill_0.8.0_amd64.deb
    ```
    *(On Wayland — Ubuntu 22.04/24.04 default — also install `sudo apt install wl-clipboard wtype` for native Wayland pasting.)*
 3. Launch **Rill** from your Ubuntu App Launcher (or run `rill`). On first run, Rill automatically sets up its isolated Python 3.12 runtime and downloads Telegram TinyASR (~30 MB) + Qwen 2.5 1.5B GGUF (~1 GB).
@@ -131,6 +131,7 @@ open Rill.app
   - **Hindi → English** & **Hinglish (Roman)**
   - **Tamil / Telugu / Kannada / Malayalam** (`ta-te-kn-ml`, 37.0 MB — auto-detects within pack)
   - **Gujarati / Bengali / Punjabi / Odia / Assamese** (`gu-bn-pa-si-or-as`, 36.5 MB — auto-detects within pack)
+- **Rewrite Mode + One-Click Sparkle**: Flip **Rewrite** ON in the menu bar when writing emails or docs to turn rough or broken spoken English into crisp, professional prose — or click the sparkle icon (`✦`) on any item in **Recent Dictations** to rewrite and copy it on demand.
 - **Smart Auto-Formatting + Optional Gemma 4 Add-On**: Uses lightweight **Qwen 2.5 1.5B** by default to clean grammar and format enumerated speech (*"three points..."*, *"first..., second..., third..."*) into clean bullets without answering dictated questions — plus an optional **Enhanced (Gemma 4 E2B)** toggle in the menu bar that you can download, disable, or delete from disk anytime.
 - **Smart Tone (App-Aware)**: Silently adapts punctuation and tone to the app you're typing in — casual in **Slack / Messages / WhatsApp**, structured in **Mail**, and symbol-preserving in **Cursor / VS Code / Terminal**.
 - **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an edit instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place on-device.
