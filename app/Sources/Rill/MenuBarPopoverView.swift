@@ -51,6 +51,22 @@ struct MenuBarPopoverView: View {
 
             Divider()
 
+            // Language Style row
+            HStack {
+                Text("Language")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Picker("Language", selection: $state.languageStyle) {
+                    ForEach(LanguageStyle.allCases) { lang in
+                        Text(lang.title).tag(lang)
+                    }
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .controlSize(.small)
+            }
+
             // Smart Toggles
             VStack(alignment: .leading, spacing: 7) {
                 Toggle("Smart tone (adapts to Mail, Chat & Notes)", isOn: $state.appAwareTone)

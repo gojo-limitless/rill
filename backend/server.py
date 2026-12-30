@@ -22,6 +22,28 @@ LLM_MODEL_ID = os.environ.get("RILL_LLM_MODEL", "mlx-community/Qwen2.5-1.5B-Inst
 HOST = os.environ.get("RILL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RILL_PORT", "8765"))
 
+HINGLISH_TO_ENGLISH_PROMPT = """Translate the following Hindi or Hinglish speech into clean, natural English.
+Rules:
+1. Preserve the exact meaning, times, names, and technical terms.
+2. Remove filler words (um, uh, matlab, toh).
+3. Output ONLY the clean English text, nothing else.
+
+Example:
+Input: um kal teen baje meeting rakh lete hain aur report bhi bhej dena
+Output: Let's schedule the meeting for 3 PM tomorrow and also send the report."""
+
+HINGLISH_ROMAN_PROMPT = """Convert the following Hindi or Hinglish speech into natural Romanized Hinglish (using ONLY English/Latin letters, NO Devanagari script).
+Rules:
+1. Preserve the exact Hindi/Hinglish words in everyday Roman spelling with clean punctuation.
+2. Remove filler words (um, uh).
+3. Output ONLY the Romanized Hinglish text, nothing else.
+
+Example:
+Input: कल तीन बजे मीटिंग रख लेते हैं और रिपोर्ट भी भेज देना
+Output: Kal 3 baje meeting rakh lete hain aur report bhi bhej dena."""
+
+def _has_devanagari(text: str) -> bool:
+    return any("\u0900" <= ch <= "\u097f" for ch in text)
 CONTEXT_INSTRUCTIONS = {
     "general": "Use clean, natural everyday formatting and punctuation.",
     "chat": "This is for a casual chat app (Slack/iMessage/Discord). Keep the tone natural and conversational, preserve casual phrasing, and do not add formal greetings or sign-offs.",
@@ -194,9 +216,27 @@ def _clean_text(
     mode: str = "auto",
     app_context: str = "general",
     vocabulary: Optional[list[str]] = None,
+    language_style: str = "auto",
 ) -> str:
     text = raw_text.strip()
     if not text or mode == "raw":
+        return text
+
+    # Dedicated clean paths for Hindi / Hinglish styles
+    if language_style == "hinglish_to_english":
+        max_tokens = max(96, int(len(text.split()) * 2.5) + 48)
+        cleaned = _run_llm(HINGLISH_TO_ENGLISH_PROMPT, f"Input: {text}\nOutput:", max_tokens=max_tokens)
+        cleaned = _strip_accidental_quotes(cleaned, text)
+        return cleaned if cleaned else text
+
+    if language_style == "hinglish_roman":
+        max_tokens = max(96, int(len(text.split()) * 2.5) + 48)
+        cleaned = _run_llm(HINGLISH_ROMAN_PROMPT, f"Input: {text}\nOutput:", max_tokens=max_tokens)
+        cleaned = _strip_accidental_quotes(cleaned, text)
+        return cleaned if cleaned else text
+
+    # In Auto mode, preserve Qwen3-ASR's native Devanagari Hindi directly (fast & zero hallucination)
+    if _has_devanagari(text):
         return text
 
     parts = [BASE_CLEANUP_PROMPT]
@@ -217,11 +257,11 @@ def _clean_text(
             )
 
     system_prompt = "\n".join(parts)
-    max_tokens = max(72, int(len(text.split()) * 2.2) + 40)
+    max_tokens = max(96, int(len(text.split()) * 2.6) + 48)
     cleaned = _run_llm(system_prompt, f"Dictated transcript:\n{text}", max_tokens=max_tokens)
     cleaned = _strip_accidental_quotes(cleaned, text)
 
-    if not cleaned or len(cleaned) > max(len(text) * 2 + 80, 240):
+    if not cleaned or len(cleaned) > max(len(text) * 3 + 100, 280):
         return text
 
     return cleaned
@@ -263,6 +303,7 @@ def _run_inference(
     selected_text: str,
     vocabulary: list[str],
     snippets: dict[str, str],
+    language_style: str = "auto",
 ) -> dict:
     # 16kHz 16-bit mono WAV header is 44 bytes; < ~0.25s is < 8000 bytes
     if os.path.getsize(tmp_path) < 8000:
@@ -338,6 +379,7 @@ def _run_inference(
             mode=mode,
             app_context=app_context,
             vocabulary=vocabulary,
+            language_style=language_style,
         )
         cleanup_ms = int((time.perf_counter() - t1) * 1000)
 
@@ -393,6 +435,7 @@ async def transcribe(
     selected_text: str = Form(""),
     vocabulary_json: str = Form("[]"),
     snippets_json: str = Form("{}"),
+    language_style: str = Form("auto"),
 ) -> dict:
     if state.status != "ready":
         raise HTTPException(status_code=503, detail=state.stage)
@@ -429,6 +472,7 @@ async def transcribe(
             selected_text,
             vocabulary,
             snippets,
+            language_style,
         )
     except HTTPException:
         raise

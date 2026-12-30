@@ -2,6 +2,22 @@ import AppKit
 import Foundation
 import SwiftUI
 
+enum LanguageStyle: String, CaseIterable, Identifiable, Codable {
+    case auto = "auto"
+    case hinglishToEnglish = "hinglish_to_english"
+    case hinglishRoman = "hinglish_roman"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: return "Auto (English & Hindi)"
+        case .hinglishToEnglish: return "Hindi / Hinglish → English"
+        case .hinglishRoman: return "Hinglish (Roman)"
+        }
+    }
+}
+
 enum DictationMode: String, CaseIterable, Identifiable, Codable {
     case auto = "auto"
     case clean = "clean"
@@ -119,6 +135,9 @@ final class AppState: ObservableObject {
     @Published var mode: DictationMode = .auto {
         didSet { UserDefaults.standard.set(mode.rawValue, forKey: "rill.mode") }
     }
+    @Published var languageStyle: LanguageStyle = .auto {
+        didSet { UserDefaults.standard.set(languageStyle.rawValue, forKey: "rill.languageStyle") }
+    }
     @Published var appAwareTone: Bool = true {
         didSet { UserDefaults.standard.set(appAwareTone, forKey: "rill.appAwareTone") }
     }
@@ -159,6 +178,9 @@ final class AppState: ObservableObject {
         let d = UserDefaults.standard
         if let rawMode = d.string(forKey: "rill.mode"), let m = DictationMode(rawValue: rawMode) {
             self.mode = m
+        }
+        if let rawLang = d.string(forKey: "rill.languageStyle"), let l = LanguageStyle(rawValue: rawLang) {
+            self.languageStyle = l
         }
         if d.object(forKey: "rill.appAwareTone") != nil {
             self.appAwareTone = d.bool(forKey: "rill.appAwareTone")

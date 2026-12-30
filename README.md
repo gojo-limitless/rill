@@ -18,7 +18,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 ### Option 1: Download DMG (Recommended — Zero CLI)
 
-1. Download **`Rill-0.3.1-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.3.2-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications *(right-click → **Open** on first launch if macOS Gatekeeper asks)*.
 4. Follow the built-in **4-step Setup Walkthrough**:
@@ -51,6 +51,7 @@ open Rill.app
 - **Push-to-Talk & Hands-Free Toggle**: Hold **Right Option (`⌥`)** to dictate, or tap **`⌥ + Space`** to start/stop (`Esc` cancels).
 - **Direct Paste to Cursor + Clipboard Copy**: Inserts polished text straight where your cursor is while keeping a copy in your clipboard (toggleable).
 - **Frosted-Glass Floating HUD**: Native macOS vibrancy pill with a live voice equalizer, purple **Edit Selection** state, and a clean **Pasted** confirmation that never steals focus.
+- **Zero-Footprint English, Hindi & Hinglish**: Speak in English, Hindi, or mixed Hinglish right out of the box — choose **Auto (English & Hindi)**, **Hindi / Hinglish → English**, or **Hinglish (Roman)** directly from the menu bar.
 - **Smart Auto-Formatting**: Automatically formats enumerated speech (*"three things I need to do..."*, *"first..., second..., third..."*) into clean bullet points while keeping everyday sentences as plain text.
 - **Smart Tone (App-Aware)**: Silently adapts punctuation and tone to the app you're typing in — casual in **Slack / Messages / WhatsApp**, structured in **Mail**, and symbol-preserving in **Cursor / VS Code / Terminal**.
 - **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an edit instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place on-device.

@@ -345,6 +345,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let vocabulary = state.vocabulary
         let snippets = state.snippetDictionary()
         let keepInClipboard = state.keepInClipboard
+        let languageStyle = state.languageStyle
 
         Task {
             defer { try? FileManager.default.removeItem(at: rec.url) }
@@ -355,7 +356,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     appContext: appContext,
                     selectedText: selectedText,
                     vocabulary: vocabulary,
-                    snippets: snippets
+                    snippets: snippets,
+                    languageStyle: languageStyle
                 )
                 let cleaned = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
 

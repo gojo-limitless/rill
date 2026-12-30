@@ -297,7 +297,8 @@ final class BackendManager {
         appContext: AppContextKind,
         selectedText: String,
         vocabulary: [String],
-        snippets: [String: String]
+        snippets: [String: String],
+        languageStyle: LanguageStyle
     ) async throws -> TranscribeResponse {
         let url = baseURL.appendingPathComponent("transcribe")
         let boundary = "RillBoundary-\(UUID().uuidString)"
@@ -323,6 +324,7 @@ final class BackendManager {
         appendField("selected_text", selectedText)
         appendField("vocabulary_json", vocabJSON)
         appendField("snippets_json", snippetsJSON)
+        appendField("language_style", languageStyle.rawValue)
 
         body.append("--\(boundary)\r\n".data(using: .utf8)!)
         body.append("Content-Disposition: form-data; name=\"audio\"; filename=\"recording.wav\"\r\n".data(using: .utf8)!)
