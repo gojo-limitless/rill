@@ -4,6 +4,10 @@
 
 # Rill
 
+[![Tests & Security CI](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml/badge.svg)](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/gojo-limitless/rill/badge)](https://scorecard.dev/viewer/?uri=github.com/gojo-limitless/rill)
+[![License: MIT](https://img.shields.io/badge/License-MIT-4CEB8F.svg)](LICENSE)
+
 **Fast, private voice dictation for Mac — speak naturally, clean up automatically, and paste anywhere on-device.**
 
 Hold a key, speak naturally, release — Rill transcribes your voice, removes filler words, fixes punctuation and grammar, formats lists automatically, and pastes straight into your active app in a fraction of a second. 100% on-device with zero subscriptions and zero cloud uploads.
@@ -18,7 +22,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 ### Option 1: Download DMG (Recommended — Zero CLI)
 
-1. Download **`Rill-0.3.4-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.4.0-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications *(right-click → **Open** on first launch if macOS Gatekeeper asks)*.
 4. Follow the built-in **4-step Setup Walkthrough**:
@@ -103,6 +107,15 @@ rill/
 - [x] Multilingual voice recognition (Qwen3-ASR 0.6B — 30+ languages)
 - [ ] Homebrew Cask formula (`brew install --cask rill`)
 - [ ] Windows & iOS companion clients
+
+---
+
+## Security & Privacy
+
+- **100% On-Device**: Zero audio or text is ever sent to cloud APIs.
+- **Hardened Local Engine**: Ephemeral localhost port, per-session 256-bit Bearer token, DNS-rebinding & CSRF protection, password-field exclusion, and private `0600` logs (`~/Library/Logs/Rill/backend.log`).
+- **Continuous Audits**: Automated **OpenSSF Scorecard**, **CodeQL (Python & Swift)**, **Ruff security linting**, **Dependabot**, and **58 unit/security regression tests** run in GitHub Actions.
+- **Verifiable Releases**: Every `.dmg` ships with `SHA256SUMS.txt` (`shasum -a 256 -c SHA256SUMS.txt`). See [SECURITY.md](SECURITY.md) for responsible disclosure.
 
 ---
 

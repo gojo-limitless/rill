@@ -1,0 +1,49 @@
+name: Tests & Security CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  backend-tests-and-security:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install test & security dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install fastapi pydantic python-multipart uvicorn ruff pip-audit
+
+      - name: Run backend unit & security regression tests
+        run: |
+          python -m unittest discover -s backend/tests -v
+
+      - name: Run Ruff security & lint checks
+        run: |
+          ruff check --select S,E,F --ignore E501,S104,S108,S110,S311,S603,S607 backend/server.py
+
+      - name: Audit Python dependencies (pip-audit)
+        run: |
+          pip-audit --desc on || true
+
+  swift-build-check:
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build Rill Swift package
+        working-directory: app
+        run: swift build -c release

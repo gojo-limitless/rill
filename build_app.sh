@@ -7,6 +7,9 @@ APP_BUNDLE="$ROOT_DIR/Rill.app"
 LOGO_PNG="$ROOT_DIR/assets/rill-logo.png"
 MENUBAR_PNG="$ROOT_DIR/assets/MenuBarIcon@2x.png"
 
+TMP_WORK="$(mktemp -d "${TMPDIR:-/tmp}/rill-build.XXXXXX")"
+trap 'rm -rf "$TMP_WORK"' EXIT
+
 echo "Building Rill (release)..."
 cd "$APP_SRC"
 swift build -c release --disable-sandbox
@@ -21,8 +24,7 @@ cp "$BIN_PATH" "$APP_BUNDLE/Contents/MacOS/Rill"
 # Bundle logo resources & generate AppIcon.icns
 if [ -f "$LOGO_PNG" ]; then
     cp "$LOGO_PNG" "$APP_BUNDLE/Contents/Resources/rill-logo.png"
-    ICONSET_DIR="/tmp/rill_AppIcon.iconset"
-    rm -rf "$ICONSET_DIR"
+    ICONSET_DIR="$TMP_WORK/AppIcon.iconset"
     mkdir -p "$ICONSET_DIR"
     sips -s format png -z 16 16     "$LOGO_PNG" --out "$ICONSET_DIR/icon_16x16.png"      >/dev/null
     sips -s format png -z 32 32     "$LOGO_PNG" --out "$ICONSET_DIR/icon_16x16@2x.png"   >/dev/null
@@ -55,7 +57,6 @@ for ostype, fname in chunks:
 with open(out_path, "wb") as f:
     f.write(b"icns" + struct.pack(">I", len(body) + 8) + body)
 PYEOF
-    rm -rf "$ICONSET_DIR"
 fi
 
 if [ -f "$MENUBAR_PNG" ]; then
@@ -90,9 +91,9 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'EOF'
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
-    <string>0.3.4</string>
+    <string>0.4.0</string>
     <key>CFBundleVersion</key>
-    <string>7</string>
+    <string>8</string>
     <key>LSMinimumSystemVersion</key>
     <string>14.0</string>
     <key>LSUIElement</key>
@@ -103,6 +104,6 @@ cat > "$APP_BUNDLE/Contents/Info.plist" <<'EOF'
 </plist>
 EOF
 
-codesign --force --deep --sign - "$APP_BUNDLE" 2>/dev/null || true
+codesign --force --deep --sign - "$APP_BUNDLE"
 
 echo "Done! Launch with: open \"$APP_BUNDLE\""

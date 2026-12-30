@@ -3,38 +3,22 @@ import SwiftUI
 
 @MainActor
 final class LogViewerModel: ObservableObject {
-    @Published var logText: String = ""
-    private let logPath = "/tmp/rill_backend.log"
+    @Published var engineLogText: String = ""
+    private var logPath: String { BackendManager.privateLogFileURL.path }
 
-    func refresh(history: [DictationHistoryItem]) {
-        var sections: [String] = []
-
-        if !history.isEmpty {
-            let formatter = DateFormatter()
-            formatter.timeStyle = .medium
-            formatter.dateStyle = .none
-            let lines = history.prefix(15).map { item in
-                let time = formatter.string(from: item.timestamp)
-                let kind = item.wasEdit ? "Edit" : "Dictation"
-                return "[\(time)] \(kind) (\(item.appName)): \(item.formattedText)"
-            }
-            sections.append("=== Recent Activity ===\n" + lines.joined(separator: "\n"))
-        }
-
+    func refresh() {
         if let raw = try? String(contentsOfFile: logPath, encoding: .utf8),
            !raw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            let tail = raw.split(separator: "\n", omittingEmptySubsequences: false).suffix(80).joined(separator: "\n")
-            sections.append("=== Engine Log ===\n" + tail)
+            let tail = raw.split(separator: "\n", omittingEmptySubsequences: false).suffix(100).joined(separator: "\n")
+            engineLogText = tail
         } else {
-            sections.append("=== Engine Log ===\nNo engine logs yet.")
+            engineLogText = "No engine logs yet."
         }
-
-        logText = sections.joined(separator: "\n\n")
     }
 
     func clearEngineLog() {
         try? "".write(toFile: logPath, atomically: true, encoding: .utf8)
-        logText = "=== Engine Log ===\nLogs cleared."
+        engineLogText = "Logs cleared."
     }
 }
 
@@ -45,16 +29,21 @@ struct LogsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Activity & Engine Logs")
-                    .font(.headline)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Engine Logs")
+                        .font(.headline)
+                    Text("Technical diagnostics only — your dictations are never included when copying logs.")
+                        .font(.caption2)
+                        .foregroundColor(.secondary)
+                }
                 Spacer()
                 Button("Refresh") {
-                    model.refresh(history: state.history)
+                    model.refresh()
                 }
                 .font(.caption)
-                Button("Copy") {
+                Button("Copy Engine Log") {
                     NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(model.logText, forType: .string)
+                    NSPasteboard.general.setString(model.engineLogText, forType: .string)
                 }
                 .font(.caption)
                 Button("Clear") {
@@ -64,7 +53,7 @@ struct LogsView: View {
             }
 
             ScrollView {
-                Text(model.logText)
+                Text(model.engineLogText)
                     .font(.system(size: 11, design: .monospaced))
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .textSelection(.enabled)
@@ -74,9 +63,9 @@ struct LogsView: View {
             .cornerRadius(8)
         }
         .padding(14)
-        .frame(width: 460, height: 320)
+        .frame(width: 480, height: 320)
         .onAppear {
-            model.refresh(history: state.history)
+            model.refresh()
         }
     }
 }

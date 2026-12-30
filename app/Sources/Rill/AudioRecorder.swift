@@ -31,6 +31,16 @@ final class AudioRecorder {
         }
     }
 
+    static func cleanupOrphanedRecordings() {
+        let tmpDir = FileManager.default.temporaryDirectory
+        guard let files = try? FileManager.default.contentsOfDirectory(at: tmpDir, includingPropertiesForKeys: nil) else {
+            return
+        }
+        for url in files where url.lastPathComponent.hasPrefix("rill_") && url.pathExtension == "wav" {
+            try? FileManager.default.removeItem(at: url)
+        }
+    }
+
     static var isAuthorized: Bool {
         AVCaptureDevice.authorizationStatus(for: .audio) == .authorized
     }
@@ -40,7 +50,9 @@ final class AudioRecorder {
         defer { lock.unlock() }
 
         if isRecording {
-            stopLocked()
+            if let abandoned = stopLocked() {
+                try? FileManager.default.removeItem(at: abandoned.url)
+            }
         }
 
         let engine = AVAudioEngine()

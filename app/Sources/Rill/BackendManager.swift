@@ -1,4 +1,6 @@
+import Darwin
 import Foundation
+import Security
 
 struct HealthResponse: Decodable {
     let status: String
@@ -21,7 +23,14 @@ struct ReformatResponse: Decodable {
 }
 
 final class BackendManager {
-    private let baseURL = URL(string: "http://127.0.0.1:8765")!
+    static var privateLogFileURL: URL {
+        let base = FileManager.default.urls(for: .libraryDirectory, in: .userDomainMask).first!
+        return base.appendingPathComponent("Logs/Rill/backend.log")
+    }
+
+    private let port: UInt16
+    private let authToken: String
+    private var baseURL: URL { URL(string: "http://127.0.0.1:\(port)")! }
     private var process: Process?
     private var pollTimer: Timer?
     private let session: URLSession
@@ -29,18 +38,68 @@ final class BackendManager {
     var onStatusChange: ((EngineStatus) -> Void)?
 
     init() {
-        let config = URLSessionConfiguration.default
+        self.port = BackendManager.pickEphemeralPort()
+        self.authToken = BackendManager.generateAuthToken()
+
+        let config = URLSessionConfiguration.ephemeral
         config.timeoutIntervalForRequest = 60
         config.timeoutIntervalForResource = 120
         self.session = URLSession(configuration: config)
     }
 
+    private static func generateAuthToken() -> String {
+        var bytes = [UInt8](repeating: 0, count: 32)
+        _ = SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes)
+        return bytes.map { String(format: "%02x", $0) }.joined()
+    }
+
+    private static func pickEphemeralPort() -> UInt16 {
+        let sock = Darwin.socket(AF_INET, SOCK_STREAM, 0)
+        guard sock >= 0 else { return 8765 }
+        defer { Darwin.close(sock) }
+
+        var addr = sockaddr_in()
+        addr.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr = in_addr(s_addr: inet_addr("127.0.0.1"))
+
+        let bindResult = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.bind(sock, $0, socklen_t(MemoryLayout<sockaddr_in>.size))
+            }
+        }
+        guard bindResult == 0 else { return 8765 }
+
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        let nameResult = withUnsafeMutablePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                Darwin.getsockname(sock, $0, &len)
+            }
+        }
+        guard nameResult == 0 else { return 8765 }
+        return UInt16(bigEndian: addr.sin_port)
+    }
+
+    static func openPrivateLogFileHandle() -> FileHandle? {
+        let logURL = privateLogFileURL
+        let dirURL = logURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(
+            at: dirURL,
+            withIntermediateDirectories: true,
+            attributes: [.posixPermissions: 0o700]
+        )
+        let fd = Darwin.open(
+            logURL.path,
+            O_WRONLY | O_CREAT | O_APPEND | O_NOFOLLOW,
+            0o600
+        )
+        guard fd >= 0 else { return nil }
+        return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
+    }
+
     func start() {
         Task {
-            if await checkHealthOnce() != nil {
-                startPolling()
-                return
-            }
             await prepareAndLaunchServer()
             startPolling()
         }
@@ -63,26 +122,21 @@ final class BackendManager {
         process = nil
     }
 
-    private func resolveBackendSourceDir() -> URL {
-        if let envPath = ProcessInfo.processInfo.environment["RILL_BACKEND_DIR"],
-           FileManager.default.fileExists(atPath: envPath) {
-            return URL(fileURLWithPath: envPath)
+    private func resolveBackendSourceDir() -> URL? {
+        // 1. Always prefer bundled `Contents/Resources/backend` inside the signed app bundle
+        if let resBackend = Bundle.main.resourceURL?.appendingPathComponent("backend"),
+           FileManager.default.fileExists(atPath: resBackend.appendingPathComponent("server.py").path) {
+            return resBackend
         }
 
-        // 1. Sibling `backend/` next to the `.app` bundle (repo/dev layout)
+        // 2. Fallback for local `swift run` development
         let bundleDir = Bundle.main.bundleURL.deletingLastPathComponent()
         let siblingBackend = bundleDir.appendingPathComponent("backend")
         if FileManager.default.fileExists(atPath: siblingBackend.appendingPathComponent("server.py").path) {
             return siblingBackend
         }
 
-        // 2. Bundled `Contents/Resources/backend` (standalone `.dmg` / `/Applications/Rill.app`)
-        if let resBackend = Bundle.main.resourceURL?.appendingPathComponent("backend"),
-           FileManager.default.fileExists(atPath: resBackend.appendingPathComponent("server.py").path) {
-            return resBackend
-        }
-
-        return URL(fileURLWithPath: "/Users/soulpredator/.gemini/antigravity/scratch/rill/backend")
+        return nil
     }
 
     private func appSupportDir() -> URL {
@@ -91,32 +145,38 @@ final class BackendManager {
     }
 
     private func prepareAndLaunchServer() async {
-        let sourceDir = resolveBackendSourceDir()
-        let serverURL = sourceDir.appendingPathComponent("server.py")
-
-        guard FileManager.default.fileExists(atPath: serverURL.path) else {
+        guard let sourceDir = resolveBackendSourceDir() else {
             await MainActor.run {
                 self.onStatusChange?(.error("Voice engine files missing"))
             }
             return
         }
 
-        // Prefer existing local .venv next to server.py (dev mode), otherwise use ~/Library/Application Support/Rill/.venv
-        let siblingVenvPython = sourceDir.appendingPathComponent(".venv/bin/python")
+        // Use private ~/Library/Application Support/Rill/backend (0700) for standalone runtime
+        let supportDir = appSupportDir()
+        let supportBackend = supportDir.appendingPathComponent("backend", isDirectory: true)
+        let supportVenvPython = supportBackend.appendingPathComponent(".venv/bin/python")
+
+        // Check if sibling repo .venv exists (only when running from source checkout)
+        let repoSiblingVenv = Bundle.main.bundleURL
+            .deletingLastPathComponent()
+            .appendingPathComponent("backend/.venv/bin/python")
+
         let workDir: URL
         let pythonURL: URL
 
-        if FileManager.default.fileExists(atPath: siblingVenvPython.path) {
-            workDir = sourceDir
-            pythonURL = siblingVenvPython
+        if FileManager.default.fileExists(atPath: repoSiblingVenv.path),
+           FileManager.default.fileExists(atPath: repoSiblingVenv.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("server.py").path) {
+            workDir = Bundle.main.bundleURL.deletingLastPathComponent().appendingPathComponent("backend")
+            pythonURL = repoSiblingVenv
         } else {
-            let supportDir = appSupportDir()
-            let supportBackend = supportDir.appendingPathComponent("backend", isDirectory: true)
-            let supportVenvPython = supportBackend.appendingPathComponent(".venv/bin/python")
+            try? FileManager.default.createDirectory(
+                at: supportBackend,
+                withIntermediateDirectories: true,
+                attributes: [.posixPermissions: 0o700]
+            )
 
-            try? FileManager.default.createDirectory(at: supportBackend, withIntermediateDirectories: true)
-
-            // Keep server.py & pyproject.toml synced from the app bundle
+            // Sync bundled backend files into private app support directory
             for filename in ["server.py", "pyproject.toml", "uv.lock"] {
                 let src = sourceDir.appendingPathComponent(filename)
                 let dst = supportBackend.appendingPathComponent(filename)
@@ -161,12 +221,8 @@ final class BackendManager {
     }
 
     private func bootstrapEnvironment(in dir: URL) async -> Bool {
-        let logPath = "/tmp/rill_backend.log"
-        FileManager.default.createFile(atPath: logPath, contents: nil)
-        let logHandle = FileHandle(forWritingAtPath: logPath)
-        logHandle?.seekToEndOfFile()
+        let logHandle = BackendManager.openPrivateLogFileHandle()
 
-        // Zero-CLI: automatically install standalone `uv` if not already on the Mac
         var uvPath = findUvPath()
         if uvPath == nil {
             await MainActor.run {
@@ -199,7 +255,9 @@ final class BackendManager {
 
         let proc = Process()
         proc.executableURL = URL(fileURLWithPath: resolvedUv)
-        proc.arguments = ["sync", "--python", "3.11"]
+        // Enforce uv.lock when present for reproducible, locked dependency installs
+        let hasLock = FileManager.default.fileExists(atPath: dir.appendingPathComponent("uv.lock").path)
+        proc.arguments = hasLock ? ["sync", "--frozen", "--python", "3.11"] : ["sync", "--python", "3.11"]
         proc.currentDirectoryURL = dir
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(NSHomeDirectory())/.local/bin:\(env["PATH"] ?? "/usr/bin:/bin")"
@@ -225,27 +283,30 @@ final class BackendManager {
         let existingPath = env["PATH"] ?? "/usr/bin:/bin"
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(existingPath)"
         env["PYTHONUNBUFFERED"] = "1"
+        env["RILL_HOST"] = "127.0.0.1"
+        env["RILL_PORT"] = "\(port)"
+        env["RILL_AUTH_TOKEN"] = authToken
         proc.environment = env
 
-        let logPath = "/tmp/rill_backend.log"
-        FileManager.default.createFile(atPath: logPath, contents: nil)
-        if let logHandle = FileHandle(forWritingAtPath: logPath) {
-            logHandle.seekToEndOfFile()
-            proc.standardOutput = logHandle
-            proc.standardError = logHandle
-        } else {
-            proc.standardOutput = FileHandle.nullDevice
-            proc.standardError = FileHandle.nullDevice
-        }
+        let logHandle = BackendManager.openPrivateLogFileHandle()
+        proc.standardOutput = logHandle ?? FileHandle.nullDevice
+        proc.standardError = logHandle ?? FileHandle.nullDevice
 
         do {
             try proc.run()
             self.process = proc
         } catch {
             DispatchQueue.main.async {
-                self.onStatusChange?(.error("Failed to launch Local AI: \(error.localizedDescription)"))
+                self.onStatusChange?(.error("Failed to launch Local AI"))
             }
         }
+    }
+
+    private func authenticatedRequest(url: URL, method: String = "GET") -> URLRequest {
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("Bearer \(authToken)", forHTTPHeaderField: "Authorization")
+        return req
     }
 
     func switchSTTEngine(multiIndic: Bool) {
@@ -256,9 +317,7 @@ final class BackendManager {
             )
         }
         Task {
-            let url = baseURL.appendingPathComponent("switch_stt")
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
+            var request = authenticatedRequest(url: baseURL.appendingPathComponent("switch_stt"), method: "POST")
             request.setValue("application/json", forHTTPHeaderField: "Content-Type")
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["engine": engine])
             _ = try? await session.data(for: request)
@@ -295,8 +354,7 @@ final class BackendManager {
     }
 
     private func checkHealthOnce() async -> HealthResponse? {
-        let url = baseURL.appendingPathComponent("health")
-        var req = URLRequest(url: url)
+        var req = authenticatedRequest(url: baseURL.appendingPathComponent("health"))
         req.timeoutInterval = 2.0
         do {
             let (data, response) = try await session.data(for: req)
@@ -318,11 +376,8 @@ final class BackendManager {
         snippets: [String: String],
         languageStyle: LanguageStyle
     ) async throws -> TranscribeResponse {
-        let url = baseURL.appendingPathComponent("transcribe")
         let boundary = "RillBoundary-\(UUID().uuidString)"
-
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
+        var request = authenticatedRequest(url: baseURL.appendingPathComponent("transcribe"), method: "POST")
         request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
 
         let audioData = try Data(contentsOf: wavURL)
@@ -369,9 +424,7 @@ final class BackendManager {
         appContext: AppContextKind,
         vocabulary: [String]
     ) async throws -> ReformatResponse {
-        let url = baseURL.appendingPathComponent("reformat")
-        var request = URLRequest(url: url)
-        request.httpMethod = "POST"
+        var request = authenticatedRequest(url: baseURL.appendingPathComponent("reformat"), method: "POST")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
 
         struct Payload: Encodable {

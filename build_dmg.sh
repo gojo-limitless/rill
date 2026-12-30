@@ -2,17 +2,19 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-VERSION="${1:-0.2.0}"
+VERSION="${1:-0.4.0}"
 DMG_NAME="Rill-${VERSION}-AppleSilicon.dmg"
 DMG_OUT="$ROOT_DIR/dist/$DMG_NAME"
-STAGE_DIR="/tmp/rill_dmg_stage"
+CHECKSUM_OUT="$ROOT_DIR/dist/SHA256SUMS.txt"
+
+STAGE_DIR="$(mktemp -d "${TMPDIR:-/tmp}/rill-dmg.XXXXXX")"
+trap 'rm -rf "$STAGE_DIR"' EXIT
 
 "$ROOT_DIR/build_app.sh"
 
 echo "Creating $DMG_NAME..."
 mkdir -p "$ROOT_DIR/dist"
-rm -rf "$STAGE_DIR" "$DMG_OUT"
-mkdir -p "$STAGE_DIR"
+rm -f "$DMG_OUT"
 
 cp -R "$ROOT_DIR/Rill.app" "$STAGE_DIR/"
 ln -s /Applications "$STAGE_DIR/Applications"
@@ -24,5 +26,6 @@ hdiutil create \
     -format UDZO \
     "$DMG_OUT" >/dev/null
 
-rm -rf "$STAGE_DIR"
+(cd "$ROOT_DIR/dist" && shasum -a 256 "$DMG_NAME" > "$CHECKSUM_OUT")
 echo "Created: $DMG_OUT"
+cat "$CHECKSUM_OUT"

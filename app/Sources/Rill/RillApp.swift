@@ -37,6 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var activeSelectedText: String = ""
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        AudioRecorder.cleanupOrphanedRecordings()
         overlay = OverlayPanelController(state: state)
         setupMenuBar()
         setupCallbacks()
@@ -58,7 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         permissionPollTimer?.invalidate()
         hotkeys.stop()
-        _ = recorder.stop()
+        if let rec = recorder.stop() {
+            try? FileManager.default.removeItem(at: rec.url)
+        }
         backend.stop()
     }
 
@@ -132,7 +135,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func openLogsWindow() {
         popover.performClose(nil)
-        logModel.refresh(history: state.history)
+        logModel.refresh()
         if let win = logsWindow {
             win.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)

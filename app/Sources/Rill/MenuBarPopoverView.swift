@@ -158,6 +158,11 @@ struct MenuBarPopoverView: View {
                         Text("\(state.totalWordsDictated) words")
                             .font(.caption2)
                             .foregroundColor(.secondary)
+                        Button("Clear") {
+                            state.history.removeAll()
+                        }
+                        .font(.caption2)
+                        .buttonStyle(.link)
                     }
 
                     ScrollView {
