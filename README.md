@@ -8,6 +8,8 @@
 
 Hold a key, speak naturally, release — Rill transcribes your voice, removes filler words, fixes punctuation and grammar, formats lists automatically, and pastes straight into your active app in a fraction of a second. 100% on-device with zero subscriptions and zero cloud uploads.
 
+![Rill 5-Second Demo](assets/rill-demo.gif)
+
 ![Rill Floating Dictation HUD](assets/hud-pill.jpg)
 
 ---
