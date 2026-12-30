@@ -688,7 +688,9 @@ def _transcribe_audio(audio_path: str) -> str:
             result = state.stt_model.transcribe(audio_path)
     else:
         result = state.stt_model.generate(audio_path)
-    return (getattr(result, "text", None) or str(result)).strip()
+    if hasattr(result, "text"):
+        return (result.text or "").strip()
+    return str(result).strip()
 
 
 def _run_inference(

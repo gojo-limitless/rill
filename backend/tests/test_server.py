@@ -1115,4 +1115,28 @@ class TestProfessionalPolishMode(ServerTestBase):
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()["text"], raw)
 
+    def test_empty_tinyasr_result_object_returns_too_short_not_repr(self) -> None:
+        class EmptyTinyASRResult:
+            text = ""
+
+            def __str__(self) -> str:
+                return "Result(pieces=())"
+
+        class SilentSTT:
+            def transcribe(self, audio_path: str, language=None):
+                return EmptyTinyASRResult()
+
+        server.state.stt_model = SilentSTT()
+        with mock.patch.object(server, "_run_llm", side_effect=AssertionError("LLM must not run on silent audio")):
+            resp = self.client.post(
+                "/transcribe",
+                files={"audio": ("silent.wav", self.valid_wav, "audio/wav")},
+            )
+        self.assertEqual(resp.status_code, 200)
+        data = resp.json()
+        self.assertTrue(data["too_short"])
+        self.assertEqual(data["raw_text"], "")
+        self.assertEqual(data["text"], "")
+
+
 
