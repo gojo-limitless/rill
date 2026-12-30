@@ -1,12 +1,12 @@
 [project]
 name = "rill-backend"
-version = "0.2.0"
-description = "Rill local MLX speech-to-text (Parakeet TDT 0.6B) and context-aware cleanup (Qwen2.5 1.5B) engine"
+version = "0.3.0"
+description = "Rill local MLX speech-to-text (Qwen3-ASR 0.6B) and context-aware cleanup (Qwen2.5 1.5B) engine"
 requires-python = ">=3.11"
 dependencies = [
     "fastapi>=0.115.0",
     "uvicorn>=0.32.0",
     "python-multipart>=0.0.12",
-    "parakeet-mlx>=0.3.0",
+    "mlx-audio>=0.2.0",
     "mlx-lm>=0.20.0",
 ]

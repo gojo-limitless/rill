@@ -17,7 +17,7 @@ import uvicorn
 # Ensure Homebrew binaries (e.g. ffmpeg used by parakeet-mlx) are on PATH
 os.environ["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
 
-STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "mlx-community/parakeet-tdt-0.6b-v2")
+STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "mlx-community/Qwen3-ASR-0.6B-8bit")
 LLM_MODEL_ID = os.environ.get("RILL_LLM_MODEL", "mlx-community/Qwen2.5-1.5B-Instruct-4bit")
 HOST = os.environ.get("RILL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RILL_PORT", "8765"))
@@ -87,9 +87,9 @@ class ReformatRequest(BaseModel):
 def _load_models() -> None:
     try:
         state.stage = "Loading voice model..."
-        from parakeet_mlx import from_pretrained
+        from mlx_audio.stt.utils import load_model
 
-        stt = from_pretrained(STT_MODEL_ID)
+        stt = load_model(STT_MODEL_ID)
         state.stt_model = stt
 
         state.stage = "Loading writing assistant..."
@@ -246,6 +246,16 @@ def startup_event() -> None:
     state.mlx_executor.submit(_load_models)
 
 
+def _transcribe_audio(audio_path: str) -> str:
+    if hasattr(state.stt_model, "generate"):
+        result = state.stt_model.generate(audio_path)
+    else:
+        from mlx_audio.stt.generate import generate_transcription
+
+        result = generate_transcription(model=state.stt_model, audio_path=audio_path, verbose=False)
+    return (getattr(result, "text", None) or str(result)).strip()
+
+
 def _run_inference(
     tmp_path: str,
     mode: str,
@@ -267,7 +277,7 @@ def _run_inference(
 
     t0 = time.perf_counter()
     try:
-        result = state.stt_model.transcribe(tmp_path)
+        raw_text = _transcribe_audio(tmp_path)
     except Exception as exc:
         msg = str(exc).lower()
         if any(k in msg for k in ("short", "empty", "zero", "shape", "size", "dimension", "length")):
@@ -281,7 +291,6 @@ def _run_inference(
             }
         raise
 
-    raw_text = (getattr(result, "text", None) or str(result)).strip()
     stt_ms = int((time.perf_counter() - t0) * 1000)
 
     if not raw_text:

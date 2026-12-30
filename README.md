@@ -18,7 +18,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 ### Option 1: Download DMG (Easiest)
 
-1. Download **`Rill-0.2.0-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.3.0-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Make sure [`uv`](https://docs.astral.sh/uv/) and `ffmpeg` are installed (`brew install uv ffmpeg`), then open **Rill** from Applications.
    *(Because Rill is open-source and not notarized with a paid Apple Developer ID yet, right-click → **Open** on first launch if macOS Gatekeeper asks.)*
@@ -76,14 +76,14 @@ Rill requests two macOS permissions:
 ## Under the Hood
 
 Rill runs two open-source models natively on Apple Silicon unified memory via [MLX](https://github.com/ml-explore/mlx), paired with a lightweight native Swift / SwiftUI macOS app:
-- **Voice Recognition**: `mlx-community/parakeet-tdt-0.6b-v2` (NVIDIA Parakeet TDT 0.6B)
+- **Voice Recognition**: `mlx-community/Qwen3-ASR-0.6B-8bit` (Qwen3-ASR 0.6B via `mlx-audio` — 30+ languages, auto language detection & code-switching)
 - **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit`
 - **Privacy**: 100% on-device — 0 bytes sent to external servers.
 
 ```text
 rill/
 ├── app/                 # Native macOS Swift / SwiftUI menu-bar app
-├── backend/             # Local MLX FastAPI engine (Parakeet + Qwen)
+├── backend/             # Local MLX FastAPI engine (Qwen3-ASR + Qwen 2.5)
 ├── build_app.sh         # Builds & packages Rill.app (with AppIcon.icns)
 ├── build_dmg.sh         # Packages Rill-<version>-AppleSilicon.dmg
 └── assets/              # App logo & UI previews
@@ -96,7 +96,7 @@ rill/
 - [x] Native macOS menu-bar app + frosted-glass floating HUD
 - [x] One-click `.dmg` installer package
 - [x] Smart auto-bullets, Smart Tone, Speak-to-Edit, Dictionary & Voice Snippets
-- [ ] Multilingual model option (Whisper Large v3 Turbo for Indian English / Hinglish / 99+ languages)
+- [x] Multilingual voice recognition (Qwen3-ASR 0.6B — 30+ languages)
 - [ ] Homebrew Cask formula (`brew install --cask rill`)
 - [ ] Windows & iOS companion clients
 
