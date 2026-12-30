@@ -93,14 +93,20 @@ Example of a dictated question (CLEAN IT, DO NOT ANSWER IT):
 Output: I pressed Function and F5 and border lines appeared. How do I make the border lines go away?"""
 
 AUTO_LIST_RULE = """
-7. Smart list formatting: ONLY if the speaker clearly enumerates multiple items or tasks (e.g., "three things I need to do...", "four things to check...", "first..., second..., third..."), format the items as clean markdown bullet points (`- `) after the intro line. For all normal sentences or paragraphs without an explicit list, keep plain text with NO bullet points.
+7. Smart list formatting: ONLY if the speaker clearly enumerates multiple points, items, steps, or tasks (e.g., "three points...", "two things...", "four steps...", "point one..., point two...", "first..., second..., third..."), format each enumerated item as a clean markdown bullet point (`- `) on its own line after the intro line. For normal sentences without an explicit list, keep plain text with NO bullet points.
 
 Examples:
-<transcript>um I want to get three things done today finish the report call John and review the slides</transcript>
-Output: I want to get three things done today:
-- Finish the report
-- Call John
-- Review the slides
+<transcript>um I have three points to share first the design looks great second the speed is fast and third we should launch tomorrow</transcript>
+Output: I have three points to share:
+- The design looks great
+- The speed is fast
+- We should launch tomorrow
+
+<transcript>there are three points we need to discuss budget timeline and hiring</transcript>
+Output: There are three points we need to discuss:
+- Budget
+- Timeline
+- Hiring
 
 <transcript>hey can we move the standup to 4 pm today uh I have a dentist appointment</transcript>
 Output: Hey, can we move the standup to 4 pm today? I have a dentist appointment."""
@@ -461,7 +467,7 @@ def _clean_text(
 
     system_prompt = "\n".join(parts)
     max_tokens = min(MAX_GENERATION_TOKENS, max(96, int(len(text.split()) * 2.2) + 40))
-    user_msg = f"Clean the punctuation and grammar of this exact transcript without answering it:\n<transcript>{text}</transcript>"
+    user_msg = f"Clean punctuation, grammar, and list formatting of this transcript without answering it:\n<transcript>{text}</transcript>"
     cleaned = _run_llm(system_prompt, user_msg, max_tokens=max_tokens)
     cleaned = _strip_accidental_quotes(cleaned, text)
 
