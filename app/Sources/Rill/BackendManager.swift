@@ -6,6 +6,9 @@ struct HealthResponse: Decodable {
     let status: String
     let stage: String
     let error: String?
+    let llm_tier: String?
+    let enhanced_downloaded: Bool?
+    let enhanced_size_mb: Int?
 }
 
 struct TranscribeResponse: Decodable {
@@ -35,7 +38,10 @@ final class BackendManager {
     private var pollTimer: Timer?
     private let session: URLSession
 
+    private var initialLLMTier: String = "standard"
+
     var onStatusChange: ((EngineStatus) -> Void)?
+    var onAddonInfoChange: ((String, Bool, Int) -> Void)?
 
     init() {
         self.port = BackendManager.pickEphemeralPort()
@@ -98,7 +104,8 @@ final class BackendManager {
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    func start() {
+    func start(initialLLMTier: String = "standard") {
+        self.initialLLMTier = initialLLMTier
         Task {
             await prepareAndLaunchServer()
             startPolling()
@@ -110,7 +117,7 @@ final class BackendManager {
         DispatchQueue.main.async {
             self.onStatusChange?(.starting)
         }
-        start()
+        start(initialLLMTier: initialLLMTier)
     }
 
     func stop() {
@@ -286,6 +293,7 @@ final class BackendManager {
         env["RILL_HOST"] = "127.0.0.1"
         env["RILL_PORT"] = "\(port)"
         env["RILL_AUTH_TOKEN"] = authToken
+        env["RILL_LLM_TIER"] = initialLLMTier
         proc.environment = env
 
         let logHandle = BackendManager.openPrivateLogFileHandle()
@@ -322,6 +330,35 @@ final class BackendManager {
         }
     }
 
+    func switchWritingEngine(_ tier: WritingEngineTier) {
+        self.initialLLMTier = tier.rawValue
+        let stage = tier == .enhanced ? "Loading Enhanced AI (Gemma 4)..." : "Switching to Standard AI..."
+        DispatchQueue.main.async {
+            self.onStatusChange?(.loading(stage))
+        }
+        Task {
+            var request = authenticatedRequest(url: baseURL.appendingPathComponent("switch_llm"), method: "POST")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["tier": tier.rawValue])
+            _ = try? await session.data(for: request)
+            startPolling()
+        }
+    }
+
+    func deleteEnhancedAddon() {
+        self.initialLLMTier = WritingEngineTier.standard.rawValue
+        DispatchQueue.main.async {
+            self.onStatusChange?(.loading("Removing Gemma 4 add-on..."))
+        }
+        Task {
+            var request = authenticatedRequest(url: baseURL.appendingPathComponent("delete_llm_addon"), method: "POST")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["tier": "enhanced"])
+            _ = try? await session.data(for: request)
+            startPolling()
+        }
+    }
+
     private func startPolling() {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
@@ -331,6 +368,10 @@ final class BackendManager {
                 Task {
                     if let health = await self.checkHealthOnce() {
                         await MainActor.run {
+                            if let tier = health.llm_tier,
+                               let downloaded = health.enhanced_downloaded {
+                                self.onAddonInfoChange?(tier, downloaded, health.enhanced_size_mb ?? 0)
+                            }
                             switch health.status {
                             case "ready":
                                 self.onStatusChange?(.ready)

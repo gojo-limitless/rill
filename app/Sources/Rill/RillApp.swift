@@ -47,7 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.state.hasMicrophonePermission = granted
         }
 
-        backend.start()
+        backend.start(initialLLMTier: state.writingEngine.rawValue)
         hotkeys.start()
         startPermissionPolling()
 
@@ -90,6 +90,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 state: state,
                 onSelectLanguage: { [weak self] lang in
                     self?.backend.switchTinyASRPack(lang.tinyASRPack)
+                },
+                onSelectWritingEngine: { [weak self] tier in
+                    self?.backend.switchWritingEngine(tier)
+                },
+                onDeleteEnhancedAddon: { [weak self] in
+                    self?.handleDeleteEnhancedAddon()
                 },
                 onRefreshPermissions: { [weak self] in
                     self?.refreshPermissions(promptAccessibility: false)
@@ -197,6 +203,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func setupCallbacks() {
+        backend.onAddonInfoChange = { [weak self] activeTier, downloaded, sizeMB in
+            guard let self = self else { return }
+            self.state.enhancedDownloaded = downloaded
+            self.state.enhancedSizeMB = sizeMB
+            if let parsed = WritingEngineTier(rawValue: activeTier), self.state.writingEngine != parsed {
+                self.state.writingEngine = parsed
+            }
+        }
+
         backend.onStatusChange = { [weak self] status in
             guard let self = self else { return }
             self.state.engineStatus = status
@@ -263,6 +278,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+
+    private func handleDeleteEnhancedAddon() {
+        state.writingEngine = .standard
+        state.enhancedDownloaded = false
+        state.enhancedSizeMB = 0
+        backend.deleteEnhancedAddon()
     }
 
     private func handleResetAccessibility() {

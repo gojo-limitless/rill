@@ -7,7 +7,7 @@
 [![Tests & Security CI](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-4CEB8F.svg)](LICENSE)
 
-**Fast, private voice dictation for Mac — powered by Telegram TinyASR (~30 MB, ~60 ms) + local Qwen 2.5 cleanup. English + 13 Indian languages, 100% on-device.**
+**Fast, private voice dictation for macOS & Ubuntu Linux — powered by Telegram TinyASR (~30 MB, ~60 ms) + lightweight Qwen 2.5 cleanup (with optional Gemma 4 E2B add-on). English + 13 Indian languages, 100% on-device.**
 
 Hold a key, speak naturally, release — Rill transcribes your speech in **~60 ms**, strips filler words, fixes punctuation and grammar, formats spoken lists into clean bullets, and pastes straight at your cursor. Zero subscriptions, zero cloud uploads, zero Terminal setup.
 
@@ -19,14 +19,34 @@ Hold a key, speak naturally, release — Rill transcribes your speech in **~60 m
 
 Most voice dictation apps either charge **$12–$19/month** and upload your voice (and even screen screenshots) to cloud servers, or download bulky 1.5–3 GB local models that slow down your Mac.
 
-**Rill** pairs **Telegram's TinyASR** (INT4 Zipformer in Rust with ARM NEON SIMD, Apache 2.0) with **Qwen 2.5 1.5B (4-bit)** on Apple Silicon MLX:
+**Rill** pairs **Telegram's TinyASR** (INT4 Zipformer in Rust with ARM NEON SIMD, Apache 2.0) with **Qwen 2.5 1.5B (4-bit)** as the lightweight default — plus an **optional on-demand Gemma 4 E2B add-on** (Apache 2.0) when you want even sharper filler removal and self-correction:
 
 - **30× Smaller Voice Models**: Each TinyASR language pack is only **~30–37 MB** (SHA-256 verified) instead of 1–3 GB.
-- **Instant ~60 ms Voice Recognition**: Transcribes on Apple Silicon CPU in ~60 ms, leaving your GPU completely free for writing cleanup and your other apps.
+- **Instant ~60 ms Voice Recognition**: Transcribes on CPU in ~60 ms, leaving your GPU completely free for writing cleanup and your other apps.
+- **Optional Gemma 4 E2B Add-On (Enable, Disable, or Delete Anytime)**: Stick with lightweight **Standard (Qwen 2.5)** for low RAM (~1.45 GB), or toggle on **Enhanced (Gemma 4 E2B)** right from the menu bar for top-tier filler cleanup, mid-sentence self-corrections, and smart lists — and click the trash icon anytime to delete it from disk and reclaim ~3 GB.
 - **English + 13 Indian Languages**: Switch in one click between **English**, **Hindi / Marathi / Urdu**, **Hindi → English**, **Hinglish (Roman)**, **Tamil / Telugu / Kannada / Malayalam**, and **Gujarati / Bengali / Punjabi / Odia / Assamese** — each pack downloads on-demand in ~2 seconds.
 - **100% On-Device & Free Forever**: Works on a plane with Wi-Fi off. Zero telemetry, zero accounts, zero subscriptions.
 
-### Real Apple M5 Benchmark
+---
+
+## How Rill Compares
+
+| Feature | **Rill** | **Sarvam Kivi Desktop** | **Granola** | **Wispr Flow / Superwhisper** | **Open-Source Whisper Wrappers** |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| **100% On-Device & Offline** | ✅ Yes (0 bytes sent) | ❌ Cloud API (Saaras) | ❌ Cloud transcription & AI | ⚠️ Cloud (Wispr) / Partial (SW) | ✅ Yes |
+| **Price & License** | ✅ **Free · MIT / Apache 2.0** | ⚠️ Proprietary / Free tier | ❌ Subscription (\$18+/mo) | ❌ \$10–\$15/mo subscription | ✅ Free / Open-source |
+| **Voice Model Size & Speed** | ✅ **~30 MB · ~60 ms** (TinyASR) | ☁️ Network-bound | ☁️ Network-bound (meetings) | ⚠️ Cloud or 1–3 GB local | ❌ 1–3 GB Whisper weights |
+| **Direct Cursor Dictation** | ✅ Any app + clipboard copy | ✅ Yes | ❌ Meeting notes only | ✅ Yes | ⚠️ Often clipboard-only |
+| **Smart Cleanup & Self-Correction** | ✅ Qwen 2.5 + **Optional Gemma 4** | ✅ Cloud cleanup | ✅ Meeting summaries | ✅ Cloud / Paid tier | ❌ Usually raw transcript |
+| **Indian Languages + Hinglish** | ✅ **13 Indian langs** (~30 MB packs) | ✅ Strong (cloud) | ❌ English-focused | ⚠️ Limited | ⚠️ Large multilingual models |
+| **macOS + Linux (Ubuntu `.deb`)** | ✅ **Both (`.dmg` + `.deb`)** | ⚠️ macOS / Windows | ❌ macOS / iOS only | ❌ macOS / Windows / iOS | ⚠️ Mostly CLI or single-OS |
+| **Security & Transparency** | ✅ Open source, `SECURITY.md`, CodeQL, 66 security tests, password-field exclusion, SHA-256 releases | ❌ Closed source | ❌ Closed source | ❌ Closed source | ⚠️ Rarely security-hardened |
+
+---
+
+## Benchmarks (Apple M5, 16 GB)
+
+### 1. Voice Engine: Telegram TinyASR vs. Qwen3-ASR
 
 | Metric (5 real-world clips, Apple M5) | Telegram TinyASR (`en-es-it-pt`) | Qwen3-ASR (`0.6B-8bit`) |
 | :--- | ---: | ---: |
@@ -36,6 +56,18 @@ Most voice dictation apps either charge **$12–$19/month** and upload your voic
 | **End-to-End (STT + Qwen 2.5 Cleanup)** | **374.5 ms** | 540.9 ms |
 | **Voice Engine Memory (RSS)** | **179 MB** | 437 MB |
 | **Cloud Data Sent** | **0 bytes** | 0 bytes |
+
+### 2. Writing Cleanup Engine: TinyASR-Only vs. Standard (Qwen 2.5) vs. Optional Gemma 4 E2B
+
+Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self-corrections, smart bullet lists, negative list checks, dictated questions that must never be answered, run-on grammar, CLI dictation, and Indian English/Hinglish):
+
+| Engine Tier | License | Fillers & Self-Correction | Smart Lists & Formatting | Anti-Chatbot Faithfulness | **Overall Score** | Avg Latency | Peak RAM |
+| :--- | :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| **TinyASR Only** *(No LLM)* | Apache 2.0 | 1.75 / 10 | 2.67 / 10 | 8.50 / 10 | 3.33 / 10 | **72 ms*** | **0.23 GB*** |
+| **Standard: Qwen 2.5 1.5B** *(Default)* | Apache 2.0 | 5.25 / 10 | 8.00 / 10 | **10.00 / 10** | 7.33 / 10 | **436 ms** | **1.45 GB** |
+| **Enhanced: Gemma 4 E2B** *(Optional Add-On)* | Apache 2.0 | **7.50 / 10** | **8.83 / 10** | 9.50 / 10 | **8.50 / 10** | 503 ms | 3.09 GB |
+
+*\*TinyASR-Only measures raw CPU audio-to-text with 0 ms LLM overhead and 0 MB GPU memory. Standard & Enhanced measure the on-device MLX 4-bit cleanup stage added on top of TinyASR.*
 
 ![Rill Obsidian Dynamic Island HUD](assets/hud-pill.jpg)
 
@@ -99,7 +131,7 @@ open Rill.app
   - **Hindi → English** & **Hinglish (Roman)**
   - **Tamil / Telugu / Kannada / Malayalam** (`ta-te-kn-ml`, 37.0 MB — auto-detects within pack)
   - **Gujarati / Bengali / Punjabi / Odia / Assamese** (`gu-bn-pa-si-or-as`, 36.5 MB — auto-detects within pack)
-- **Smart Auto-Formatting**: Automatically formats enumerated speech (*"three things I need to do..."*, *"first..., second..., third..."*) into clean bullet points while keeping everyday sentences as plain text — and never answers dictated questions.
+- **Smart Auto-Formatting + Optional Gemma 4 Add-On**: Uses lightweight **Qwen 2.5 1.5B** by default to clean grammar and format enumerated speech (*"three points..."*, *"first..., second..., third..."*) into clean bullets without answering dictated questions — plus an optional **Enhanced (Gemma 4 E2B)** toggle in the menu bar that you can download, disable, or delete from disk anytime.
 - **Smart Tone (App-Aware)**: Silently adapts punctuation and tone to the app you're typing in — casual in **Slack / Messages / WhatsApp**, structured in **Mail**, and symbol-preserving in **Cursor / VS Code / Terminal**.
 - **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an edit instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place on-device.
 - **Dictionary & Voice Snippets**: Teach Rill names, brands, or technical terms, and set up instant spoken shortcuts (*"my calendly"* → link, *"pr checklist"* → template).
@@ -122,7 +154,10 @@ open Rill.app
 ## Under the Hood
 
 - **Voice Recognition**: **Telegram TinyASR** (Apache 2.0, ~30–37 MB SHA-256-verified packs, ~100 MB RAM, ~60 ms on Apple Silicon)
-- **Grammar, Filler & List Cleanup**: `Qwen 2.5 1.5B` — via [MLX](https://github.com/ml-explore/mlx) (4-bit) on Apple Silicon macOS and `llama.cpp` (GGUF Q4_K_M) on Linux (with a deterministic lexical fidelity guard so dictated questions are never answered)
+- **Grammar, Filler & List Cleanup**:
+  - **Standard (Default)**: `Qwen 2.5 1.5B` (Apache 2.0) — via [MLX](https://github.com/ml-explore/mlx) (4-bit) on Apple Silicon macOS and `llama.cpp` (GGUF Q4_K_M) on Linux (~1.45 GB RAM)
+  - **Enhanced (Optional Add-On)**: `Google Gemma 4 E2B` (Apache 2.0) — on-demand download from the menu bar, toggleable back to Standard or deletable from disk in one click (~3.1 GB RAM)
+  - Both run with a deterministic lexical fidelity guard so dictated questions are never answered.
 - **Privacy**: 100% on-device — 0 bytes sent to external servers.
 
 ```text
@@ -141,8 +176,8 @@ rill/
 
 - **100% On-Device**: Zero audio or text is ever sent to cloud APIs.
 - **Hardened Local Engine**: Ephemeral localhost port, per-session 256-bit Bearer token, DNS-rebinding & CSRF protection, password-field exclusion, and private `0600` logs (`~/Library/Logs/Rill/backend.log`).
-- **Continuous Audits**: Automated **CodeQL (Python & Swift)**, **Ruff security linting**, **Dependabot**, and **59 unit/security regression tests** run in GitHub Actions.
-- **Verifiable Releases**: Every `.dmg` ships with `SHA256SUMS.txt` (`shasum -a 256 -c SHA256SUMS.txt`). See [SECURITY.md](SECURITY.md) for responsible disclosure.
+- **Continuous Audits**: Automated **CodeQL**, **Ruff security linting**, **Dependabot**, and **66 unit/security regression tests** run in GitHub Actions.
+- **Verifiable Releases**: Every `.dmg` and `.deb` release ships with `SHA256SUMS.txt` / `SHA256SUMS-linux.txt` (`shasum -a 256 -c SHA256SUMS.txt`). See [SECURITY.md](SECURITY.md) for responsible disclosure.
 
 ---
 

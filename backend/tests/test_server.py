@@ -1009,3 +1009,76 @@ class TestSecurityHardening(ServerTestBase):
         self.assertEqual(out, "Cleaned on Linux.")
         self.assertEqual(fake.last[1], 64)
         self.assertEqual(fake.last[2], 0.0)
+
+
+class TestLLMAddonEndpoints(ServerTestBase):
+    def test_health_reports_llm_tier_and_addon_cache(self) -> None:
+        with mock.patch.object(server, "_get_llm_tier_cache_info", return_value=(True, 3090)):
+            resp = self.client.get("/health")
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["llm_tier"], "standard")
+        self.assertTrue(body["enhanced_downloaded"])
+        self.assertEqual(body["enhanced_size_mb"], 3090)
+
+    def test_switch_llm_submits_background_switch(self) -> None:
+        with (
+            mock.patch.object(server, "_get_llm_tier_cache_info", return_value=(False, 0)),
+            mock.patch.object(server.state.mlx_executor, "submit") as mock_submit,
+        ):
+            resp = self.client.post("/switch_llm", json_body={"tier": "enhanced"})
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["status"], "loading")
+        self.assertEqual(body["tier"], "enhanced")
+        mock_submit.assert_called_once_with(server._switch_llm_tier, "enhanced", False)
+
+    def test_delete_llm_addon_rejects_standard_tier(self) -> None:
+        resp = self.client.post("/delete_llm_addon", json_body={"tier": "standard"})
+        self.assertEqual(resp.status_code, 400)
+
+        resp_bad = self.client.post("/delete_llm_addon", json_body={"tier": "../../etc"})
+        self.assertEqual(resp_bad.status_code, 400)
+
+    def test_delete_llm_addon_when_inactive_deletes_immediately(self) -> None:
+        server.state.llm_tier = "standard"
+        with mock.patch.object(server, "_delete_tier_cache_files", return_value=3085) as mock_del:
+            resp = self.client.post("/delete_llm_addon", json_body={"tier": "enhanced"})
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["status"], "deleted")
+        self.assertEqual(body["freed_mb"], 3085)
+        self.assertFalse(body["enhanced_downloaded"])
+        mock_del.assert_called_once_with("enhanced")
+
+    def test_delete_llm_addon_when_active_switches_to_standard_first(self) -> None:
+        server.state.llm_tier = "enhanced"
+        with mock.patch.object(server.state.mlx_executor, "submit") as mock_submit:
+            resp = self.client.post("/delete_llm_addon", json_body={"tier": "enhanced"})
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["status"], "loading")
+        self.assertEqual(body["tier"], "standard")
+        mock_submit.assert_called_once_with(server._switch_llm_tier, "standard", True)
+
+    def test_delete_tier_cache_files_removes_only_enhanced_cache(self) -> None:
+        import tempfile
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_cache = Path(td)
+            enhanced_dir = fake_cache / "models--mlx-community--gemma-4-e2b-it-4bit"
+            enhanced_dir.mkdir(parents=True)
+            (enhanced_dir / "weights.bin").write_bytes(b"\x00" * (11 * 1024 * 1024))
+
+            with (
+                mock.patch.object(server, "_hf_cache_dir", return_value=fake_cache),
+                mock.patch.object(server, "IS_APPLE_SILICON", True),
+            ):
+                downloaded, size_mb = server._get_llm_tier_cache_info("enhanced")
+                self.assertTrue(downloaded)
+                self.assertGreaterEqual(size_mb, 10)
+
+                freed = server._delete_tier_cache_files("enhanced")
+                self.assertGreaterEqual(freed, 10)
+                self.assertFalse(enhanced_dir.exists())
+

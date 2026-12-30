@@ -41,6 +41,20 @@ enum LanguageStyle: String, CaseIterable, Identifiable, Codable {
     }
 }
 
+enum WritingEngineTier: String, CaseIterable, Identifiable, Codable {
+    case standard = "standard"
+    case enhanced = "enhanced"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: return "Standard (Light)"
+        case .enhanced: return "Enhanced (Gemma 4)"
+        }
+    }
+}
+
 enum DictationMode: String, CaseIterable, Identifiable, Codable {
     case auto = "auto"
     case clean = "clean"
@@ -196,6 +210,11 @@ final class AppState: ObservableObject {
     @Published var languageStyle: LanguageStyle = .auto {
         didSet { UserDefaults.standard.set(languageStyle.rawValue, forKey: "rill.languageStyle") }
     }
+    @Published var writingEngine: WritingEngineTier = .standard {
+        didSet { UserDefaults.standard.set(writingEngine.rawValue, forKey: "rill.writingEngine") }
+    }
+    @Published var enhancedDownloaded: Bool = false
+    @Published var enhancedSizeMB: Int = 0
     @Published var appAwareTone: Bool = true {
         didSet { UserDefaults.standard.set(appAwareTone, forKey: "rill.appAwareTone") }
     }
@@ -239,6 +258,9 @@ final class AppState: ObservableObject {
         }
         if let rawLang = d.string(forKey: "rill.languageStyle"), let l = LanguageStyle(rawValue: rawLang) {
             self.languageStyle = l
+        }
+        if let rawEngine = d.string(forKey: "rill.writingEngine"), let e = WritingEngineTier(rawValue: rawEngine) {
+            self.writingEngine = e
         }
         if d.object(forKey: "rill.appAwareTone") != nil {
             self.appAwareTone = d.bool(forKey: "rill.appAwareTone")

@@ -4,6 +4,8 @@ import SwiftUI
 struct MenuBarPopoverView: View {
     @ObservedObject var state: AppState
     let onSelectLanguage: (LanguageStyle) -> Void
+    let onSelectWritingEngine: (WritingEngineTier) -> Void
+    let onDeleteEnhancedAddon: () -> Void
     let onRefreshPermissions: () -> Void
     let onResetAccessibility: () -> Void
     let onOpenDictionary: () -> Void
@@ -76,6 +78,41 @@ struct MenuBarPopoverView: View {
                 .pickerStyle(.menu)
                 .labelsHidden()
                 .controlSize(.small)
+            }
+
+            // Writing AI Add-on row
+            HStack(spacing: 6) {
+                Text("Writing AI")
+                    .font(.caption)
+                    .foregroundColor(.secondary)
+                Spacer()
+                Picker(
+                    "Writing AI",
+                    selection: Binding(
+                        get: { state.writingEngine },
+                        set: { newTier in
+                            state.writingEngine = newTier
+                            onSelectWritingEngine(newTier)
+                        }
+                    )
+                ) {
+                    Text("Standard (Light)").tag(WritingEngineTier.standard)
+                    Text(state.enhancedDownloaded ? "Enhanced (Gemma 4)" : "Enhanced (Gemma 4 · Add-on)")
+                        .tag(WritingEngineTier.enhanced)
+                }
+                .pickerStyle(.menu)
+                .labelsHidden()
+                .controlSize(.small)
+
+                if state.enhancedDownloaded {
+                    Button(action: onDeleteEnhancedAddon) {
+                        Image(systemName: "trash")
+                            .font(.system(size: 11))
+                            .foregroundColor(.secondary)
+                    }
+                    .buttonStyle(.plain)
+                    .help(deleteAddonTooltip)
+                }
             }
 
             // Smart Toggles
@@ -229,6 +266,14 @@ struct MenuBarPopoverView: View {
         .padding(14)
         .frame(width: 310)
         .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var deleteAddonTooltip: String {
+        if state.enhancedSizeMB >= 1000 {
+            let gb = Double(state.enhancedSizeMB) / 1024.0
+            return String(format: "Remove Gemma 4 add-on (~%.1f GB) & revert to Standard", gb)
+        }
+        return "Remove Gemma 4 add-on & revert to Standard"
     }
 
     private var statusColor: Color {
