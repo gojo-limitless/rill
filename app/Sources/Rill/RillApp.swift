@@ -72,6 +72,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         return NSImage(systemSymbolName: "water.waves", accessibilityDescription: "Rill")
     }()
 
+    private var didSyncInitialEngine = false
+
     private func setupMenuBar() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
         if let button = statusItem.button {
@@ -85,6 +87,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = NSHostingController(
             rootView: MenuBarPopoverView(
                 state: state,
+                onToggleMultiIndic: { [weak self] enabled in
+                    self?.backend.switchSTTEngine(multiIndic: enabled)
+                },
                 onRefreshPermissions: { [weak self] in
                     self?.refreshPermissions(promptAccessibility: false)
                 },
@@ -187,6 +192,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             guard let self = self else { return }
             self.state.engineStatus = status
             self.updateMenuBarIcon()
+            if case .ready = status, !self.didSyncInitialEngine {
+                self.didSyncInitialEngine = true
+                if self.state.multiIndicEnabled {
+                    self.backend.switchSTTEngine(multiIndic: true)
+                }
+            }
         }
 
         recorder.onLevelUpdate = { [weak self] level in

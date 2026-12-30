@@ -147,6 +147,9 @@ final class AppState: ObservableObject {
     @Published var keepInClipboard: Bool = true {
         didSet { UserDefaults.standard.set(keepInClipboard, forKey: "rill.keepInClipboard") }
     }
+    @Published var multiIndicEnabled: Bool = false {
+        didSet { UserDefaults.standard.set(multiIndicEnabled, forKey: "rill.multiIndicEnabled") }
+    }
 
     @Published var vocabulary: [String] = [] {
         didSet { saveCodable(vocabulary, key: "rill.vocabulary") }
@@ -190,6 +193,9 @@ final class AppState: ObservableObject {
         }
         if d.object(forKey: "rill.keepInClipboard") != nil {
             self.keepInClipboard = d.bool(forKey: "rill.keepInClipboard")
+        }
+        if d.object(forKey: "rill.multiIndicEnabled") != nil {
+            self.multiIndicEnabled = d.bool(forKey: "rill.multiIndicEnabled")
         }
 
         if let savedVocab: [String] = loadCodable(key: "rill.vocabulary") {

@@ -17,7 +17,9 @@ import uvicorn
 # Ensure Homebrew binaries (e.g. ffmpeg used by parakeet-mlx) are on PATH
 os.environ["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
 
-STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "mlx-community/Qwen3-ASR-0.6B-8bit")
+STANDARD_STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "mlx-community/Qwen3-ASR-0.6B-8bit")
+MULTI_INDIC_STT_MODEL_ID = os.environ.get("RILL_MULTI_INDIC_MODEL", "mlx-community/whisper-large-v3-turbo")
+STT_MODEL_ID = STANDARD_STT_MODEL_ID
 LLM_MODEL_ID = os.environ.get("RILL_LLM_MODEL", "mlx-community/Qwen2.5-1.5B-Instruct-4bit")
 HOST = os.environ.get("RILL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RILL_PORT", "8765"))
@@ -42,8 +44,12 @@ Example:
 Input: कल तीन बजे मीटिंग रख लेते हैं और रिपोर्ट भी भेज देना
 Output: Kal 3 baje meeting rakh lete hain aur report bhi bhej dena."""
 
-def _has_devanagari(text: str) -> bool:
-    return any("\u0900" <= ch <= "\u097f" for ch in text)
+def _has_indic_script(text: str) -> bool:
+    for ch in text:
+        code = ord(ch)
+        if (0x0900 <= code <= 0x0D7F) or (0x0600 <= code <= 0x06FF):
+            return True
+    return False
 CONTEXT_INSTRUCTIONS = {
     "general": "Use clean, natural everyday formatting and punctuation.",
     "chat": "This is for a casual chat app (Slack/iMessage/Discord). Keep the tone natural and conversational, preserve casual phrasing, and do not add formal greetings or sign-offs.",
@@ -88,6 +94,8 @@ class EngineState:
         self.status: str = "loading"
         self.stage: str = "Starting engine..."
         self.error: Optional[str] = None
+        self.stt_engine: str = "standard"
+        self.stt_model_id: str = STANDARD_STT_MODEL_ID
         self.stt_model = None
         self.llm_model = None
         self.llm_tokenizer = None
@@ -106,12 +114,16 @@ class ReformatRequest(BaseModel):
     vocabulary: list[str] = []
 
 
+class SwitchSTTRequest(BaseModel):
+    engine: str = "standard"  # "standard" or "multi_indic"
+
+
 def _load_models() -> None:
     try:
         state.stage = "Loading voice model..."
         from mlx_audio.stt.utils import load_model
 
-        stt = load_model(STT_MODEL_ID)
+        stt = load_model(state.stt_model_id)
         state.stt_model = stt
 
         state.stage = "Loading writing assistant..."
@@ -133,6 +145,39 @@ def _load_models() -> None:
         state.error = str(exc)
         state.stage = f"Load failed: {exc}"
         print(f"[Rill] Model loading error: {exc}", flush=True)
+
+
+def _switch_stt_model(engine: str) -> None:
+    target_id = MULTI_INDIC_STT_MODEL_ID if engine == "multi_indic" else STANDARD_STT_MODEL_ID
+    if state.stt_engine == engine and state.stt_model is not None and state.status == "ready":
+        return
+
+    try:
+        state.status = "loading"
+        state.error = None
+        state.stage = (
+            "Downloading Multi-Indic voice model..."
+            if engine == "multi_indic"
+            else "Switching to Standard voice model..."
+        )
+        # Release old STT model before loading new one to keep memory footprint low
+        state.stt_model = None
+        import gc
+        gc.collect()
+
+        from mlx_audio.stt.utils import load_model
+
+        state.stt_model = load_model(target_id)
+        state.stt_engine = engine
+        state.stt_model_id = target_id
+        state.status = "ready"
+        state.stage = "Ready"
+        print(f"[Rill] Switched voice model to {target_id}", flush=True)
+    except Exception as exc:
+        state.status = "error"
+        state.error = str(exc)
+        state.stage = f"Switch failed: {exc}"
+        print(f"[Rill] Voice model switch error: {exc}", flush=True)
 
 
 def _run_llm(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
@@ -235,8 +280,8 @@ def _clean_text(
         cleaned = _strip_accidental_quotes(cleaned, text)
         return cleaned if cleaned else text
 
-    # In Auto mode, preserve Qwen3-ASR's native Devanagari Hindi directly (fast & zero hallucination)
-    if _has_devanagari(text):
+    # In Auto mode, preserve native Indic scripts directly (fast & zero hallucination)
+    if _has_indic_script(text):
         return text
 
     parts = [BASE_CLEANUP_PROMPT]
@@ -402,9 +447,23 @@ def health() -> dict:
         "status": state.status,
         "stage": state.stage,
         "error": state.error,
-        "stt_model": STT_MODEL_ID,
+        "stt_engine": state.stt_engine,
+        "stt_model": state.stt_model_id,
         "llm_model": LLM_MODEL_ID,
     }
+
+
+@app.post("/switch_stt")
+def switch_stt(req: SwitchSTTRequest) -> dict:
+    engine = "multi_indic" if req.engine == "multi_indic" else "standard"
+    state.status = "loading"
+    state.stage = (
+        "Downloading Multi-Indic voice model..."
+        if engine == "multi_indic"
+        else "Switching to Standard voice model..."
+    )
+    state.mlx_executor.submit(_switch_stt_model, engine)
+    return {"status": "loading", "engine": engine}
 
 
 @app.post("/reformat")

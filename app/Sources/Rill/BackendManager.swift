@@ -248,6 +248,24 @@ final class BackendManager {
         }
     }
 
+    func switchSTTEngine(multiIndic: Bool) {
+        let engine = multiIndic ? "multi_indic" : "standard"
+        DispatchQueue.main.async {
+            self.onStatusChange?(
+                .loading(multiIndic ? "Downloading Multi-Indic voice model..." : "Switching voice model...")
+            )
+        }
+        Task {
+            let url = baseURL.appendingPathComponent("switch_stt")
+            var request = URLRequest(url: url)
+            request.httpMethod = "POST"
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["engine": engine])
+            _ = try? await session.data(for: request)
+            startPolling()
+        }
+    }
+
     private func startPolling() {
         DispatchQueue.main.async { [weak self] in
             guard let self = self else { return }
