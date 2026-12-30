@@ -46,6 +46,14 @@ final class BackendManager {
         }
     }
 
+    func retry() {
+        stop()
+        DispatchQueue.main.async {
+            self.onStatusChange?(.starting)
+        }
+        start()
+    }
+
     func stop() {
         pollTimer?.invalidate()
         pollTimer = nil
@@ -120,12 +128,12 @@ final class BackendManager {
 
             if !FileManager.default.fileExists(atPath: supportVenvPython.path) {
                 await MainActor.run {
-                    self.onStatusChange?(.loading("Setting up Local AI (first run)..."))
+                    self.onStatusChange?(.loading("Setting up Local AI runtime (first run)..."))
                 }
-                let ok = bootstrapEnvironment(in: supportBackend)
+                let ok = await bootstrapEnvironment(in: supportBackend)
                 if !ok {
                     await MainActor.run {
-                        self.onStatusChange?(.error("First-run setup needs uv or Python 3.11+"))
+                        self.onStatusChange?(.error("Could not finish setup — check internet connection and click Retry."))
                     }
                     return
                 }
@@ -142,32 +150,69 @@ final class BackendManager {
         )
     }
 
-    private func bootstrapEnvironment(in dir: URL) -> Bool {
+    private func findUvPath() -> String? {
+        let uvCandidates = [
+            "/opt/homebrew/bin/uv",
+            "/usr/local/bin/uv",
+            "\(NSHomeDirectory())/.local/bin/uv",
+            "\(NSHomeDirectory())/.cargo/bin/uv"
+        ]
+        return uvCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) })
+    }
+
+    private func bootstrapEnvironment(in dir: URL) async -> Bool {
         let logPath = "/tmp/rill_backend.log"
         FileManager.default.createFile(atPath: logPath, contents: nil)
         let logHandle = FileHandle(forWritingAtPath: logPath)
         logHandle?.seekToEndOfFile()
 
-        let uvCandidates = ["/opt/homebrew/bin/uv", "/usr/local/bin/uv", "\(NSHomeDirectory())/.local/bin/uv"]
-        if let uvPath = uvCandidates.first(where: { FileManager.default.isExecutableFile(atPath: $0) }) {
-            let proc = Process()
-            proc.executableURL = URL(fileURLWithPath: uvPath)
-            proc.arguments = ["sync", "--python", "3.11"]
-            proc.currentDirectoryURL = dir
+        // Zero-CLI: automatically install standalone `uv` if not already on the Mac
+        var uvPath = findUvPath()
+        if uvPath == nil {
+            await MainActor.run {
+                self.onStatusChange?(.loading("Installing local runtime..."))
+            }
+            let installProc = Process()
+            installProc.executableURL = URL(fileURLWithPath: "/bin/sh")
+            installProc.arguments = ["-c", "curl -LsSf https://astral.sh/uv/install.sh | sh"]
             var env = ProcessInfo.processInfo.environment
-            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(NSHomeDirectory())/.local/bin:\(env["PATH"] ?? "/usr/bin:/bin")"
-            proc.environment = env
-            proc.standardOutput = logHandle ?? FileHandle.nullDevice
-            proc.standardError = logHandle ?? FileHandle.nullDevice
+            env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(NSHomeDirectory())/.local/bin:/usr/bin:/bin"
+            installProc.environment = env
+            installProc.standardOutput = logHandle ?? FileHandle.nullDevice
+            installProc.standardError = logHandle ?? FileHandle.nullDevice
             do {
-                try proc.run()
-                proc.waitUntilExit()
-                return proc.terminationStatus == 0
+                try installProc.run()
+                installProc.waitUntilExit()
             } catch {
                 return false
             }
+            uvPath = findUvPath()
         }
-        return false
+
+        guard let resolvedUv = uvPath else {
+            return false
+        }
+
+        await MainActor.run {
+            self.onStatusChange?(.loading("Setting up Local AI packages..."))
+        }
+
+        let proc = Process()
+        proc.executableURL = URL(fileURLWithPath: resolvedUv)
+        proc.arguments = ["sync", "--python", "3.11"]
+        proc.currentDirectoryURL = dir
+        var env = ProcessInfo.processInfo.environment
+        env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(NSHomeDirectory())/.local/bin:\(env["PATH"] ?? "/usr/bin:/bin")"
+        proc.environment = env
+        proc.standardOutput = logHandle ?? FileHandle.nullDevice
+        proc.standardError = logHandle ?? FileHandle.nullDevice
+        do {
+            try proc.run()
+            proc.waitUntilExit()
+            return proc.terminationStatus == 0
+        } catch {
+            return false
+        }
     }
 
     private func launchServerProcess(pythonURL: URL, serverURL: URL, workDir: URL) {

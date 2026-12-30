@@ -16,16 +16,19 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 ## Install (macOS 14+ · Apple Silicon)
 
-### Option 1: Download DMG (Easiest)
+### Option 1: Download DMG (Recommended — Zero CLI)
 
-1. Download **`Rill-0.3.0-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.3.1-AppleSilicon.dmg`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
-3. Make sure [`uv`](https://docs.astral.sh/uv/) and `ffmpeg` are installed (`brew install uv ffmpeg`), then open **Rill** from Applications.
-   *(Because Rill is open-source and not notarized with a paid Apple Developer ID yet, right-click → **Open** on first launch if macOS Gatekeeper asks.)*
+3. Open **Rill** from Applications *(right-click → **Open** on first launch if macOS Gatekeeper asks)*.
+4. Follow the built-in **4-step Setup Walkthrough**:
+   - **Automatic Local AI Setup** — Rill automatically sets up its local runtime and downloads the voice & writing models (~1.9 GB once, no Terminal or Homebrew required).
+   - **One-Click Permissions** — Grant Microphone & Accessibility right from the walkthrough.
+   - **Interactive Try-It Box** — Test your first dictation on the spot and you're ready!
 
-On first launch, Rill automatically sets up its on-device AI engine and downloads the open-source voice & writing models into your local cache (`~/.cache/huggingface`). Every launch after that is ready in seconds and runs completely offline.
+*(You can reopen the walkthrough anytime via the **`?`** icon in Rill's menu bar popover.)*
 
-### Option 2: Build from Source
+### Option 2: Build from Source (CLI / Developers)
 
 ```bash
 git clone https://github.com/gojo-limitless/rill.git

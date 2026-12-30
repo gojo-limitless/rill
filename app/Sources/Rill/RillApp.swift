@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let state = AppState()
     private let snippetsDraft = SnippetsDraft()
     private let logModel = LogViewerModel()
+    private let onboardingModel = OnboardingModel()
     private let recorder = AudioRecorder()
     private let backend = BackendManager()
     private let hotkeys = HotkeyManager()
@@ -26,6 +27,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var popover: NSPopover!
     private var dictionaryWindow: NSWindow?
     private var logsWindow: NSWindow?
+    private var onboardingWindow: NSWindow?
     private var hideOverlayWorkItem: DispatchWorkItem?
     private var permissionPollTimer: Timer?
 
@@ -47,6 +49,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         backend.start()
         hotkeys.start()
         startPermissionPolling()
+
+        if !state.hasCompletedOnboarding {
+            openOnboardingWindow(resetStep: true)
+        }
     }
 
     func applicationWillTerminate(_ notification: Notification) {
@@ -84,6 +90,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 },
                 onOpenDictionary: { [weak self] in
                     self?.openDictionaryWindow()
+                },
+                onOpenOnboarding: { [weak self] in
+                    self?.openOnboardingWindow(resetStep: true)
                 },
                 onOpenLogs: { [weak self] in
                     self?.openLogsWindow()
@@ -130,6 +139,47 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         self.logsWindow = win
+    }
+
+    private func openOnboardingWindow(resetStep: Bool) {
+        popover.performClose(nil)
+        if resetStep {
+            onboardingModel.step = 0
+            onboardingModel.tryItText = ""
+        }
+        if let win = onboardingWindow {
+            win.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+        let view = OnboardingView(
+            state: state,
+            model: onboardingModel,
+            onRetrySetup: { [weak self] in
+                self?.backend.retry()
+            },
+            onRequestMicrophone: { [weak self] in
+                AudioRecorder.requestPermission { granted in
+                    self?.state.hasMicrophonePermission = granted
+                    if !granted {
+                        PasteManager.openMicrophoneSettings()
+                    }
+                }
+            },
+            onFinish: { [weak self] in
+                self?.state.hasCompletedOnboarding = true
+                self?.onboardingWindow?.close()
+            }
+        )
+        let hosting = NSHostingController(rootView: view)
+        let win = NSWindow(contentViewController: hosting)
+        win.title = "Welcome to Rill"
+        win.styleMask = [.titled, .closable]
+        win.center()
+        win.isReleasedWhenClosed = false
+        win.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        self.onboardingWindow = win
     }
 
     private func setupCallbacks() {

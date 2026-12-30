@@ -141,6 +141,9 @@ final class AppState: ObservableObject {
 
     @Published var hasMicrophonePermission: Bool = false
     @Published var hasAccessibilityPermission: Bool = false
+    @Published var hasCompletedOnboarding: Bool = false {
+        didSet { UserDefaults.standard.set(hasCompletedOnboarding, forKey: "rill.hasCompletedOnboarding") }
+    }
 
     var totalWordsDictated: Int {
         history.reduce(0) { $0 + $1.formattedText.split(separator: " ").count }
@@ -185,6 +188,7 @@ final class AppState: ObservableObject {
         if let savedHistory: [DictationHistoryItem] = loadCodable(key: "rill.history") {
             self.history = savedHistory
         }
+        self.hasCompletedOnboarding = d.bool(forKey: "rill.hasCompletedOnboarding")
     }
 
     func recordHistory(_ item: DictationHistoryItem) {

@@ -5,6 +5,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject var state: AppState
     let onRefreshPermissions: () -> Void
     let onOpenDictionary: () -> Void
+    let onOpenOnboarding: () -> Void
     let onOpenLogs: () -> Void
     let onQuit: () -> Void
 
@@ -160,6 +161,14 @@ struct MenuBarPopoverView: View {
                         .cornerRadius(4)
                 }
                 Spacer()
+                Button(action: onOpenOnboarding) {
+                    Image(systemName: "questionmark.circle")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Setup Walkthrough")
+
                 Button(action: onOpenLogs) {
                     Image(systemName: "doc.text")
                         .font(.system(size: 11.5))
