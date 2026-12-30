@@ -21,7 +21,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 ### Option 1: Download DMG (Recommended — Zero CLI)
 
-1. Download **`Rill-0.4.3-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.5.0-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
@@ -29,7 +29,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
    > - **No Terminal:** Click **Done** on the popup → open **System Settings → Privacy & Security** → scroll to the bottom → click **"Open Anyway"** next to *"Rill was blocked"*.
    > - **Or 1-line Terminal fix:** `xattr -cr /Applications/Rill.app`
 4. Follow the built-in **4-step Setup Walkthrough**:
-   - **Automatic Local AI Setup** — Rill automatically sets up its local runtime and downloads the voice & writing models (~1.9 GB once, no Terminal or Homebrew required).
+   - **Automatic Local AI Setup** — Rill automatically sets up its local runtime and downloads the voice & writing models (~910 MB once, no Terminal or Homebrew required).
    - **One-Click Permissions** — Grant Microphone & Accessibility right from the walkthrough.
    - **Interactive Try-It Box** — Test your first dictation on the spot and you're ready!
 
@@ -42,7 +42,7 @@ git clone https://github.com/gojo-limitless/rill.git
 cd rill
 
 # 1. Install local engine dependencies
-cd backend && uv sync --python 3.11 && cd ..
+cd backend && uv sync --python 3.12 && cd ..
 
 # 2. Build Rill.app (or ./build_dmg.sh to package a .dmg)
 ./build_app.sh
@@ -87,14 +87,15 @@ Rill requests two macOS permissions:
 ## Under the Hood
 
 Rill runs two open-source models natively on Apple Silicon unified memory via [MLX](https://github.com/ml-explore/mlx), paired with a lightweight native Swift / SwiftUI macOS app:
-- **Voice Recognition**: `mlx-community/Qwen3-ASR-0.6B-8bit` (Qwen3-ASR 0.6B via `mlx-audio` — 30+ languages, auto language detection & code-switching)
-- **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit`
+- **Voice Recognition (Default)**: **Telegram TinyASR** (`en-es-it-pt`, ~32 MB download, ~100 MB RAM, ~60 ms on Apple Silicon — Apache 2.0)
+- **Optional Multi-Indic Engine**: `mlx-community/whisper-large-v3-turbo` via `mlx-audio` (on-demand toggle for Hindi, Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada, Malayalam, Punjabi, Urdu + English)
+- **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit` via MLX
 - **Privacy**: 100% on-device — 0 bytes sent to external servers.
 
 ```text
 rill/
 ├── app/                 # Native macOS Swift / SwiftUI menu-bar app
-├── backend/             # Local MLX FastAPI engine (Qwen3-ASR + Qwen 2.5)
+├── backend/             # Local FastAPI engine (Telegram TinyASR + MLX Qwen 2.5)
 ├── build_app.sh         # Builds & packages Rill.app (with AppIcon.icns)
 ├── build_dmg.sh         # Packages Rill-<version>-AppleSilicon.dmg
 └── assets/              # App logo & UI previews

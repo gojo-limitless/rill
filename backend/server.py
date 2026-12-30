@@ -19,7 +19,7 @@ import uvicorn
 # Ensure Homebrew binaries are on PATH
 os.environ["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
 
-STANDARD_STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "mlx-community/Qwen3-ASR-0.6B-8bit")
+STANDARD_STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "tinyasr:en-es-it-pt")
 MULTI_INDIC_STT_MODEL_ID = os.environ.get("RILL_MULTI_INDIC_MODEL", "mlx-community/whisper-large-v3-turbo")
 STT_MODEL_ID = STANDARD_STT_MODEL_ID
 LLM_MODEL_ID = os.environ.get("RILL_LLM_MODEL", "mlx-community/Qwen2.5-1.5B-Instruct-4bit")
@@ -169,13 +169,22 @@ class SwitchSTTRequest(BaseModel):
     engine: str = "standard"  # "standard" or "multi_indic"
 
 
+def _load_stt_by_id(model_id: str):
+    if model_id.startswith("tinyasr:"):
+        pack = model_id.split(":", 1)[1].strip() or "en-es-it-pt"
+        from tinyasr import Model
+
+        return Model(pack, threads=4)
+
+    from mlx_audio.stt.utils import load_model
+
+    return load_model(model_id)
+
+
 def _load_models() -> None:
     try:
         state.stage = "Loading voice model..."
-        from mlx_audio.stt.utils import load_model
-
-        stt = load_model(state.stt_model_id)
-        state.stt_model = stt
+        state.stt_model = _load_stt_by_id(state.stt_model_id)
 
         state.stage = "Loading writing assistant..."
         from mlx_lm import load as mlx_load
@@ -207,15 +216,13 @@ def _switch_stt_model(engine: str) -> None:
         state.stage = (
             "Downloading Multi-Indic voice model..."
             if engine == "multi_indic"
-            else "Switching to Standard voice model..."
+            else "Switching to TinyASR voice model..."
         )
         # Release old STT model before loading new one to keep memory footprint low
         state.stt_model = None
         gc.collect()
 
-        from mlx_audio.stt.utils import load_model
-
-        state.stt_model = load_model(target_id)
+        state.stt_model = _load_stt_by_id(target_id)
         state.stt_engine = engine
         state.stt_model_id = target_id
         state.status = "ready"
@@ -419,7 +426,12 @@ def startup_event() -> None:
 
 
 def _transcribe_audio(audio_path: str) -> str:
-    if hasattr(state.stt_model, "generate"):
+    if hasattr(state.stt_model, "transcribe"):
+        try:
+            result = state.stt_model.transcribe(audio_path, language="en")
+        except TypeError:
+            result = state.stt_model.transcribe(audio_path)
+    elif hasattr(state.stt_model, "generate"):
         result = state.stt_model.generate(audio_path)
     else:
         from mlx_audio.stt.generate import generate_transcription

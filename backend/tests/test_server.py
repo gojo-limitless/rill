@@ -782,7 +782,11 @@ class TestSwitchSTTEndpoint(ServerTestBase):
             loaded_ids.append(model_id)
             return FakeSTTModel(f"from:{model_id}")
 
+        fake_tinyasr = types.ModuleType("tinyasr")
+        fake_tinyasr.Model = lambda pack, threads=4: fake_load_model(f"tinyasr:{pack}")
+
         fake_modules = make_fake_mlx_audio_modules(fake_load_model)
+        fake_modules["tinyasr"] = fake_tinyasr
         with mock.patch.dict(sys.modules, fake_modules):
             resp1 = self.client.post("/switch_stt", json_body={"engine": "multi_indic"})
             self.assertEqual(resp1.status_code, 200)

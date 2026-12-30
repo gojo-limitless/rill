@@ -257,7 +257,7 @@ final class BackendManager {
         proc.executableURL = URL(fileURLWithPath: resolvedUv)
         // Enforce uv.lock when present for reproducible, locked dependency installs
         let hasLock = FileManager.default.fileExists(atPath: dir.appendingPathComponent("uv.lock").path)
-        proc.arguments = hasLock ? ["sync", "--frozen", "--python", "3.11"] : ["sync", "--python", "3.11"]
+        proc.arguments = hasLock ? ["sync", "--frozen", "--python", "3.12"] : ["sync", "--python", "3.12"]
         proc.currentDirectoryURL = dir
         var env = ProcessInfo.processInfo.environment
         env["PATH"] = "/opt/homebrew/bin:/usr/local/bin:\(NSHomeDirectory())/.local/bin:\(env["PATH"] ?? "/usr/bin:/bin")"

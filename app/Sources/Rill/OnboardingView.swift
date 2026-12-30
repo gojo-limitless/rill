@@ -151,7 +151,7 @@ struct OnboardingView: View {
             VStack(alignment: .leading, spacing: 4) {
                 Text("Setting Up Local AI")
                     .font(.system(size: 20, weight: .bold, design: .rounded))
-                Text("Rill automatically downloads its on-device voice & writing models once (~1.9 GB total). After this, it works completely offline.")
+                Text("Rill automatically downloads its lightweight on-device voice & writing models once (~910 MB total). After this, it works completely offline.")
                     .font(.caption)
                     .foregroundColor(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -164,8 +164,8 @@ struct OnboardingView: View {
                     state: runtimeStageState
                 )
                 setupStageRow(
-                    title: "Voice recognition model (30+ languages)",
-                    subtitle: "Qwen3-ASR 0.6B · cached on your Mac",
+                    title: "Voice recognition model (TinyASR · ~32 MB)",
+                    subtitle: "Telegram TinyASR · ultra-fast on-device speech engine",
                     state: voiceModelStageState
                 )
                 setupStageRow(
