@@ -21,7 +21,7 @@ Hold a key, speak naturally, release — Rill transcribes your voice, removes fi
 
 ### Option 1: Download DMG (Recommended — Zero CLI)
 
-1. Download **`Rill-0.4.2-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.4.3-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
