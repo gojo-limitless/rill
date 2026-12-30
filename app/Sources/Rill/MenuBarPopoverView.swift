@@ -5,6 +5,7 @@ struct MenuBarPopoverView: View {
     @ObservedObject var state: AppState
     let onToggleMultiIndic: (Bool) -> Void
     let onRefreshPermissions: () -> Void
+    let onResetAccessibility: () -> Void
     let onOpenDictionary: () -> Void
     let onOpenOnboarding: () -> Void
     let onOpenLogs: () -> Void
@@ -133,7 +134,7 @@ struct MenuBarPopoverView: View {
                         .font(.caption)
 
                         Button("Reset & Re-request Accessibility") {
-                            PasteManager.resetAccessibilityAndPrompt()
+                            onResetAccessibility()
                         }
                         .font(.caption)
                     }
@@ -189,6 +190,14 @@ struct MenuBarPopoverView: View {
                         .cornerRadius(4)
                 }
                 Spacer()
+                Button(action: onResetAccessibility) {
+                    Image(systemName: "lock.rotation")
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                }
+                .buttonStyle(.plain)
+                .help("Reset Accessibility Permission")
+
                 Button(action: onOpenOnboarding) {
                     Image(systemName: "questionmark.circle")
                         .font(.system(size: 11.5))

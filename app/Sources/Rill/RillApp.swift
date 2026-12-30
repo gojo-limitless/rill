@@ -93,6 +93,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onRefreshPermissions: { [weak self] in
                     self?.refreshPermissions(promptAccessibility: false)
                 },
+                onResetAccessibility: { [weak self] in
+                    self?.handleResetAccessibility()
+                },
                 onOpenDictionary: { [weak self] in
                     self?.openDictionaryWindow()
                 },
@@ -248,6 +251,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else {
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    private func handleResetAccessibility() {
+        popover.performClose(nil)
+        state.hasAccessibilityPermission = false
+        startPermissionPolling()
+        setPhase(.error("Drag Rill into Accessibility & toggle ON"), autoHideAfter: 4.5)
+        PasteManager.resetAccessibilityAndPrompt { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.refreshPermissions(promptAccessibility: false)
+            }
         }
     }
 

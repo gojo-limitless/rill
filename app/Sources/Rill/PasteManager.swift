@@ -14,16 +14,26 @@ enum PasteManager {
         return AXIsProcessTrustedWithOptions(options)
     }
 
-    static func resetAccessibilityAndPrompt() {
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        task.arguments = ["reset", "Accessibility", Bundle.main.bundleIdentifier ?? "com.local.rill"]
-        try? task.run()
-        task.waitUntilExit()
+    static func resetAccessibilityAndPrompt(completion: (() -> Void)? = nil) {
+        let bundleID = Bundle.main.bundleIdentifier ?? "com.local.rill"
+        let appURL = Bundle.main.bundleURL
 
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
-            _ = hasAccessibilityPermission(prompt: true)
-            openAccessibilitySettings()
+        DispatchQueue.global(qos: .userInitiated).async {
+            let task = Process()
+            task.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            task.arguments = ["reset", "Accessibility", bundleID]
+            try? task.run()
+            task.waitUntilExit()
+
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
+                _ = hasAccessibilityPermission(prompt: true)
+                openAccessibilitySettings()
+                // Reveal Rill.app in Finder so the user can drag it into Accessibility with zero CLI
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    NSWorkspace.shared.activateFileViewerSelecting([appURL])
+                    completion?()
+                }
+            }
         }
     }
 
