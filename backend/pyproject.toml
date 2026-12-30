@@ -1,6 +1,6 @@
 [project]
 name = "rill-backend"
-version = "0.6.0"
+version = "0.7.0"
 description = "Rill local speech-to-text (Telegram TinyASR) and context-aware cleanup (Qwen2.5 1.5B) engine"
 requires-python = ">=3.12"
 dependencies = [
@@ -8,5 +8,9 @@ dependencies = [
     "uvicorn>=0.32.0",
     "python-multipart>=0.0.12",
     "tinyasr>=0.2.0",
-    "mlx-lm>=0.20.0",
+    "huggingface-hub>=0.25.0",
+    "mlx-lm>=0.20.0; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "llama-cpp-python>=0.3.0; sys_platform == 'linux'",
+    "sounddevice>=0.5.0; sys_platform == 'linux'",
+    "pynput>=1.7.7; sys_platform == 'linux'",
 ]

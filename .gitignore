@@ -1,10 +1,11 @@
 # macOS
 .DS_Store
 
-# Built app bundle, DMG & SwiftPM artifacts
+# Built app bundle, DMG, DEB & SwiftPM artifacts
 Rill.app/
 dist/
 *.dmg
+*.deb
 app/.build/
 app/.swiftpm/
 

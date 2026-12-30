@@ -41,11 +41,11 @@ Most voice dictation apps either charge **$12–$19/month** and upload your voic
 
 ---
 
-## Install (macOS 14+ · Apple Silicon)
+## Install
 
-### Option 1: Download DMG (Recommended — Zero CLI)
+### macOS (14+ · Apple Silicon)
 
-1. Download **`Rill-0.6.0-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.7.0-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
@@ -59,7 +59,18 @@ Most voice dictation apps either charge **$12–$19/month** and upload your voic
 
 *(You can reopen the walkthrough anytime via the **`?`** icon in Rill's menu bar popover.)*
 
-### Option 2: Build from Source (CLI / Developers)
+### Linux (Ubuntu 20.04 LTS / 22.04 LTS / 24.04 LTS+)
+
+1. Download **`rill_0.7.0_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+2. Install with one command (automatically pulls GTK3, PortAudio, `xclip`, and `xdotool`):
+   ```bash
+   sudo apt install ./rill_0.7.0_amd64.deb
+   ```
+   *(On Wayland — Ubuntu 22.04/24.04 default — also install `sudo apt install wl-clipboard wtype` for native Wayland pasting.)*
+3. Launch **Rill** from your Ubuntu App Launcher (or run `rill`). On first run, Rill automatically sets up its isolated Python 3.12 runtime and downloads Telegram TinyASR (~30 MB) + Qwen 2.5 1.5B GGUF (~1 GB).
+4. Dictate anywhere using **Hold Right `Alt`** (push-to-talk) or **`Alt + Space`** (toggle).
+
+### Build from Source (macOS / Linux Developers)
 
 ```bash
 git clone https://github.com/gojo-limitless/rill.git
@@ -111,13 +122,14 @@ open Rill.app
 ## Under the Hood
 
 - **Voice Recognition**: **Telegram TinyASR** (Apache 2.0, ~30–37 MB SHA-256-verified packs, ~100 MB RAM, ~60 ms on Apple Silicon)
-- **Grammar, Filler & List Cleanup**: `mlx-community/Qwen2.5-1.5B-Instruct-4bit` via [MLX](https://github.com/ml-explore/mlx) (with a deterministic lexical fidelity guard so dictated questions are never answered)
+- **Grammar, Filler & List Cleanup**: `Qwen 2.5 1.5B` — via [MLX](https://github.com/ml-explore/mlx) (4-bit) on Apple Silicon macOS and `llama.cpp` (GGUF Q4_K_M) on Linux (with a deterministic lexical fidelity guard so dictated questions are never answered)
 - **Privacy**: 100% on-device — 0 bytes sent to external servers.
 
 ```text
 rill/
 ├── app/                 # Native macOS Swift / SwiftUI menu-bar app
-├── backend/             # Local FastAPI engine (Telegram TinyASR + MLX Qwen 2.5)
+├── linux/               # Native Ubuntu GTK3 tray client + .deb packager
+├── backend/             # Shared FastAPI engine (TinyASR + MLX / llama.cpp Qwen 2.5)
 ├── build_app.sh         # Builds & packages Rill.app (with AppIcon.icns)
 ├── build_dmg.sh         # Packages Rill-<version>-AppleSilicon.dmg + SHA256SUMS.txt
 └── assets/              # App logo, demo video & UI previews

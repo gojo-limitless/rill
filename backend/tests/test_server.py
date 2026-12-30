@@ -995,3 +995,17 @@ class TestSecurityHardening(ServerTestBase):
                 "I pressed Function and F5 and border lines appeared. How do I make the border lines go away?",
             )
         )
+
+    def test_run_llm_linux_llama_cpp_path(self) -> None:
+        class FakeLlama:
+            def create_chat_completion(self, messages, max_tokens, temperature):
+                self.last = (messages, max_tokens, temperature)
+                return {"choices": [{"message": {"content": "  Cleaned on Linux.  "}}]}
+
+        fake = FakeLlama()
+        server.state.llm_model = fake
+        server.state.llm_tokenizer = "llama_cpp"
+        out = server._run_llm("SYS", "USR", max_tokens=64)
+        self.assertEqual(out, "Cleaned on Linux.")
+        self.assertEqual(fake.last[1], 64)
+        self.assertEqual(fake.last[2], 0.0)

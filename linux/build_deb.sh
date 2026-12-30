@@ -1,0 +1,93 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
+VERSION="${1:-0.7.0}"
+ARCH="${2:-amd64}"
+PKG_NAME="rill_${VERSION}_${ARCH}.deb"
+OUT_DIR="$ROOT_DIR/dist"
+STAGE="$(mktemp -d "${TMPDIR:-/tmp}/rill-deb.XXXXXX")"
+trap 'rm -rf "$STAGE"' EXIT
+
+mkdir -p "$OUT_DIR" \
+    "$STAGE/DEBIAN" \
+    "$STAGE/opt/rill/backend" \
+    "$STAGE/opt/rill/linux" \
+    "$STAGE/usr/bin" \
+    "$STAGE/usr/share/applications" \
+    "$STAGE/usr/share/icons/hicolor/256x256/apps"
+
+# Copy application sources
+cp "$ROOT_DIR/backend/server.py" "$STAGE/opt/rill/backend/"
+cp "$ROOT_DIR/backend/pyproject.toml" "$STAGE/opt/rill/backend/"
+cp "$ROOT_DIR/linux/rill_linux.py" "$STAGE/opt/rill/linux/"
+chmod 755 "$STAGE/opt/rill/linux/rill_linux.py"
+
+# Icon
+cp "$ROOT_DIR/assets/rill-logo.png" "$STAGE/usr/share/icons/hicolor/256x256/apps/rill.png"
+
+# Zero-CLI launcher script: auto-bootstraps uv + Python 3.12 runtime into ~/.local/share/rill on first launch
+cat > "$STAGE/usr/bin/rill" <<'EOF'
+#!/usr/bin/env bash
+set -euo pipefail
+
+RILL_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/rill"
+BACKEND_DIR="$RILL_HOME/backend"
+mkdir -p "$BACKEND_DIR"
+
+cp /opt/rill/backend/server.py "$BACKEND_DIR/server.py"
+cp /opt/rill/backend/pyproject.toml "$BACKEND_DIR/pyproject.toml"
+
+if [ ! -x "$BACKEND_DIR/.venv/bin/python" ]; then
+    UV_BIN="$(command -v uv || echo "$HOME/.local/bin/uv")"
+    if [ ! -x "$UV_BIN" ]; then
+        echo "[Rill] First-time setup: installing uv runtime..."
+        curl -LsSf https://astral.sh/uv/install.sh | sh
+        UV_BIN="$HOME/.local/bin/uv"
+    fi
+    echo "[Rill] First-time setup: installing local AI engine (Python 3.12)..."
+    (cd "$BACKEND_DIR" && "$UV_BIN" sync --python 3.12)
+fi
+
+# Include system GTK3 PyGObject bindings so GTK3 works inside the isolated venv
+SYS_GI="$(python3 -c 'import gi, os; print(os.path.dirname(os.path.dirname(gi.__file__)))' 2>/dev/null || echo "/usr/lib/python3/dist-packages")"
+export PYTHONPATH="${SYS_GI}:${PYTHONPATH:-}"
+
+exec "$BACKEND_DIR/.venv/bin/python" /opt/rill/linux/rill_linux.py "$@"
+EOF
+chmod 755 "$STAGE/usr/bin/rill"
+
+# Desktop entry for Ubuntu App Launcher
+cat > "$STAGE/usr/share/applications/rill.desktop" <<'EOF'
+[Desktop Entry]
+Name=Rill
+Comment=Fast, private on-device voice dictation powered by Telegram TinyASR
+Exec=/usr/bin/rill
+Icon=rill
+Terminal=false
+Type=Application
+Categories=AudioVideo;Utility;Accessibility;
+StartupNotify=false
+EOF
+
+# Debian control metadata (compatible with Ubuntu 20.04 LTS, 22.04 LTS, 24.04 LTS+)
+cat > "$STAGE/DEBIAN/control" <<EOF
+Package: rill
+Version: ${VERSION}
+Section: utils
+Priority: optional
+Architecture: ${ARCH}
+Maintainer: Ankush Das <woq41lwa@duck.com>
+Homepage: https://github.com/gojo-limitless/rill
+Depends: python3, python3-gi, python3-gi-cairo, gir1.2-gtk-3.0, gir1.2-ayatanaappindicator3-0.1 | gir1.2-appindicator3-0.1, libportaudio2, xclip, xdotool, curl
+Recommends: wl-clipboard, wtype
+Description: Fast, private on-device voice dictation for Linux
+ Rill runs Telegram TinyASR (~30 MB packs, ~60 ms) and local Qwen 2.5
+ grammar cleanup completely on-device with zero cloud uploads.
+ Supports English + 13 Indian languages on Ubuntu 20.04 LTS and above.
+EOF
+
+dpkg-deb --build --root-owner-group "$STAGE" "$OUT_DIR/$PKG_NAME"
+(cd "$OUT_DIR" && sha256sum "$PKG_NAME" > "SHA256SUMS-linux.txt")
+echo "Built: $OUT_DIR/$PKG_NAME"
+cat "$OUT_DIR/SHA256SUMS-linux.txt"

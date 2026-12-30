@@ -5,7 +5,9 @@ import hmac
 import inspect
 import json
 import os
+import platform
 import re
+import sys
 import tempfile
 import time
 import traceback
@@ -30,6 +32,9 @@ if DEFAULT_TINYASR_PACK not in ALLOWED_TINYASR_PACKS:
     DEFAULT_TINYASR_PACK = "en-es-it-pt"
 STANDARD_STT_MODEL_ID = f"tinyasr:{DEFAULT_TINYASR_PACK}"
 LLM_MODEL_ID = os.environ.get("RILL_LLM_MODEL", "mlx-community/Qwen2.5-1.5B-Instruct-4bit")
+GGUF_LLM_REPO = os.environ.get("RILL_GGUF_REPO", "Qwen/Qwen2.5-1.5B-Instruct-GGUF")
+GGUF_LLM_FILE = os.environ.get("RILL_GGUF_FILE", "qwen2.5-1.5b-instruct-q4_k_m.gguf")
+IS_APPLE_SILICON = sys.platform == "darwin" and platform.machine() == "arm64"
 HOST = os.environ.get("RILL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RILL_PORT", "8765"))
 AUTH_TOKEN = os.environ.get("RILL_AUTH_TOKEN", "")
@@ -193,13 +198,27 @@ def _load_models() -> None:
         state.stt_model = _load_tinyasr_pack(state.stt_pack)
 
         state.stage = "Loading writing assistant..."
-        from mlx_lm import load as mlx_load
+        if IS_APPLE_SILICON:
+            from mlx_lm import load as mlx_load
 
-        llm, tokenizer = mlx_load(LLM_MODEL_ID)
-        state.llm_model = llm
-        state.llm_tokenizer = tokenizer
+            llm, tokenizer = mlx_load(LLM_MODEL_ID)
+            state.llm_model = llm
+            state.llm_tokenizer = tokenizer
+        else:
+            from huggingface_hub import hf_hub_download
+            from llama_cpp import Llama
 
-        # Warm up Metal shaders so the very first dictation is fast
+            gguf_path = hf_hub_download(repo_id=GGUF_LLM_REPO, filename=GGUF_LLM_FILE)
+            threads = max(2, min(8, (os.cpu_count() or 4) // 2))
+            state.llm_model = Llama(
+                model_path=gguf_path,
+                n_ctx=2048,
+                n_threads=threads,
+                verbose=False,
+            )
+            state.llm_tokenizer = "llama_cpp"
+
+        # Warm up shaders / KV cache so the very first dictation is fast
         state.stage = "Almost ready..."
         _run_llm(BASE_CLEANUP_PROMPT, "<transcript>hello world</transcript>", max_tokens=24)
 
@@ -241,13 +260,25 @@ def _run_llm(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
     if state.llm_model is None or state.llm_tokenizer is None:
         return ""
 
-    from mlx_lm import generate
-
     capped_tokens = min(max(16, max_tokens), MAX_GENERATION_TOKENS)
     messages = [
         {"role": "system", "content": system_prompt},
         {"role": "user", "content": user_prompt},
     ]
+
+    # Linux / CPU / CUDA path via llama-cpp-python (GGUF)
+    if state.llm_tokenizer == "llama_cpp":
+        res = state.llm_model.create_chat_completion(
+            messages=messages,
+            max_tokens=capped_tokens,
+            temperature=0.0,
+        )
+        choices = res.get("choices") or []
+        if not choices:
+            return ""
+        return (choices[0].get("message", {}).get("content") or "").strip()
+
+    from mlx_lm import generate
 
     if hasattr(state.llm_tokenizer, "apply_chat_template"):
         prompt = state.llm_tokenizer.apply_chat_template(
