@@ -9,7 +9,6 @@ import re
 import tempfile
 import time
 import traceback
-from pathlib import Path
 from typing import Optional
 
 from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
