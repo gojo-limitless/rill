@@ -128,27 +128,19 @@ enum PasteManager {
     }
 
     private static func sendCommandKey(_ keyCode: CGKeyCode) {
-        let source = CGEventSource(stateID: .hidSystemState)
-        let keyCmd = CGKeyCode(kVK_Command)
+        // Use .privateState so residual Right Option modifier flags never leak into Cmd+V
+        let source = CGEventSource(stateID: .privateState)
 
-        guard let cmdDown = CGEvent(keyboardEventSource: source, virtualKey: keyCmd, keyDown: true),
-              let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
-              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false),
-              let cmdUp = CGEvent(keyboardEventSource: source, virtualKey: keyCmd, keyDown: false) else {
+        guard let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true),
+              let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false) else {
             return
         }
 
-        cmdDown.flags = .maskCommand
         keyDown.flags = .maskCommand
         keyUp.flags = .maskCommand
-        cmdUp.flags = []
 
-        cmdDown.post(tap: .cghidEventTap)
-        usleep(8_000)
-        keyDown.post(tap: .cghidEventTap)
-        usleep(12_000)
-        keyUp.post(tap: .cghidEventTap)
-        usleep(8_000)
-        cmdUp.post(tap: .cghidEventTap)
+        keyDown.post(tap: .cgSessionEventTap)
+        usleep(15_000)
+        keyUp.post(tap: .cgSessionEventTap)
     }
 }
