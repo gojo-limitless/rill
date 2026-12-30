@@ -1,0 +1,18 @@
+# macOS
+.DS_Store
+
+# Built app bundle & SwiftPM artifacts
+Rill.app/
+app/.build/
+app/.swiftpm/
+
+# Python virtual environment & caches
+backend/.venv/
+backend/__pycache__/
+*.pyc
+.pytest_cache/
+
+# Logs & temp files
+*.log
+*.wav
+*.aiff

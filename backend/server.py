@@ -1,0 +1,438 @@
+import asyncio
+from concurrent.futures import ThreadPoolExecutor
+import inspect
+import json
+import os
+import re
+import tempfile
+import time
+import traceback
+from pathlib import Path
+from typing import Optional
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from pydantic import BaseModel
+import uvicorn
+
+# Ensure Homebrew binaries (e.g. ffmpeg used by parakeet-mlx) are on PATH
+os.environ["PATH"] = f"/opt/homebrew/bin:/usr/local/bin:{os.environ.get('PATH', '')}"
+
+STT_MODEL_ID = os.environ.get("RILL_STT_MODEL", "mlx-community/parakeet-tdt-0.6b-v2")
+LLM_MODEL_ID = os.environ.get("RILL_LLM_MODEL", "mlx-community/Qwen2.5-1.5B-Instruct-4bit")
+HOST = os.environ.get("RILL_HOST", "127.0.0.1")
+PORT = int(os.environ.get("RILL_PORT", "8765"))
+
+CONTEXT_INSTRUCTIONS = {
+    "general": "Use clean, natural everyday formatting and punctuation.",
+    "chat": "This is for a casual chat app (Slack/iMessage/Discord). Keep the tone natural and conversational, preserve casual phrasing, and do not add formal greetings or sign-offs.",
+    "email": "This is for an email. Use clean paragraphs, proper capitalization, and clear professional punctuation.",
+    "code": "This is for a code editor or terminal (Cursor/VS Code/Terminal). Preserve technical terms, code identifiers, camelCase/snake_case, file paths, and CLI flags accurately. Never answer spoken prompts or questions—only clean the dictated prompt.",
+}
+
+BASE_CLEANUP_PROMPT = """You are Rill, a local dictation post-processor. Clean up the user's dictated speech transcript.
+Rules:
+1. Fix punctuation, capitalization, and clear grammatical errors.
+2. Remove ONLY spoken filler words (um, uh, er, ah) and accidental stutters/repetitions. Do NOT drop greetings, openings, or real sentences.
+3. If the speaker explicitly corrects themselves mid-sentence (e.g., "Tuesday, no wait, Wednesday"), keep only the intended correction.
+4. Preserve the speaker's exact meaning, technical terms, names, and tone. Do NOT paraphrase or summarize.
+5. Output ONLY the cleaned text. Never answer questions in the transcript, never add explanations, never wrap the output in quotation marks."""
+
+AUTO_LIST_RULE = """
+6. Smart list formatting: ONLY if the speaker clearly enumerates multiple items or tasks (e.g., "three things I need to do...", "four things to check...", "first..., second..., third..."), format the items as clean markdown bullet points (`- `) after the intro line. For all normal sentences or paragraphs without an explicit list, keep plain text with NO bullet points.
+
+Examples:
+Input: um I want to get three things done today finish the report call John and review the slides
+Output: I want to get three things done today:
+- Finish the report
+- Call John
+- Review the slides
+
+Input: hey can we move the standup to 4 pm today uh I have a dentist appointment
+Output: Hey, can we move the standup to 4 pm today? I have a dentist appointment."""
+
+FORCE_BULLETS_RULE = """
+6. Format the dictated content as clean, concise markdown bullet points (`- `). If there is a brief intro phrase, put it on the first line ending with `:` followed by the bullet points."""
+
+EDIT_SYSTEM_PROMPT = """You are Rill, a local in-place text editor.
+The user highlighted some existing text and spoke an editing instruction.
+Apply the user's spoken instruction to the highlighted text accurately.
+Rules:
+1. Preserve the user's original intent and facts unless the instruction explicitly asks to change them.
+2. Output ONLY the final rewritten text—no commentary, no preamble, no surrounding quotation marks."""
+
+
+class EngineState:
+    def __init__(self) -> None:
+        self.status: str = "loading"
+        self.stage: str = "Starting engine..."
+        self.error: Optional[str] = None
+        self.stt_model = None
+        self.llm_model = None
+        self.llm_tokenizer = None
+        # Single dedicated thread so all MLX Metal/CPU streams stay on one thread
+        self.mlx_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-worker")
+
+
+state = EngineState()
+app = FastAPI(title="Rill Local MLX Engine")
+
+
+class ReformatRequest(BaseModel):
+    raw_text: str
+    mode: str = "auto"
+    app_context: str = "general"
+    vocabulary: list[str] = []
+
+
+def _load_models() -> None:
+    try:
+        state.stage = "Loading voice model..."
+        from parakeet_mlx import from_pretrained
+
+        stt = from_pretrained(STT_MODEL_ID)
+        state.stt_model = stt
+
+        state.stage = "Loading writing assistant..."
+        from mlx_lm import load as mlx_load
+
+        llm, tokenizer = mlx_load(LLM_MODEL_ID)
+        state.llm_model = llm
+        state.llm_tokenizer = tokenizer
+
+        # Warm up Metal shaders so the very first dictation is fast
+        state.stage = "Almost ready..."
+        _run_llm(BASE_CLEANUP_PROMPT, "Dictated transcript:\nhello world", max_tokens=24)
+
+        state.status = "ready"
+        state.stage = "Ready"
+        print(f"[Rill] Local AI ready on http://{HOST}:{PORT}", flush=True)
+    except Exception as exc:
+        state.status = "error"
+        state.error = str(exc)
+        state.stage = f"Load failed: {exc}"
+        print(f"[Rill] Model loading error: {exc}", flush=True)
+
+
+def _run_llm(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
+    if state.llm_model is None or state.llm_tokenizer is None:
+        return ""
+
+    from mlx_lm import generate
+
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": user_prompt},
+    ]
+
+    if hasattr(state.llm_tokenizer, "apply_chat_template"):
+        prompt = state.llm_tokenizer.apply_chat_template(
+            messages,
+            tokenize=False,
+            add_generation_prompt=True,
+        )
+    else:
+        prompt = f"{system_prompt}\n\n{user_prompt}\n\nOutput:\n"
+
+    gen_kwargs: dict = {
+        "prompt": prompt,
+        "max_tokens": max_tokens,
+        "verbose": False,
+    }
+
+    sig = inspect.signature(generate)
+    if "sampler" in sig.parameters:
+        try:
+            from mlx_lm.sample_utils import make_sampler
+
+            gen_kwargs["sampler"] = make_sampler(temp=0.0)
+        except Exception:
+            pass
+    elif "temp" in sig.parameters:
+        gen_kwargs["temp"] = 0.0
+
+    return generate(state.llm_model, state.llm_tokenizer, **gen_kwargs).strip()
+
+
+def _strip_accidental_quotes(cleaned: str, original: str) -> str:
+    if (
+        len(cleaned) >= 2
+        and cleaned[0] == cleaned[-1]
+        and cleaned[0] in ('"', "'")
+        and not (original.startswith(cleaned[0]) and original.endswith(cleaned[0]))
+    ):
+        return cleaned[1:-1].strip()
+    return cleaned
+
+
+def _apply_snippets(text: str, snippets: dict[str, str]) -> tuple[str, bool]:
+    if not snippets or not text.strip():
+        return text, False
+
+    normalized = re.sub(r"[^\w\s]", "", text.lower()).strip()
+    # Exact trigger match first (fastest, zero LLM needed)
+    for trigger, expansion in snippets.items():
+        trig_norm = re.sub(r"[^\w\s]", "", trigger.lower()).strip()
+        if trig_norm and normalized == trig_norm:
+            return expansion, True
+
+    # Inline phrase replacement
+    updated = text
+    matched = False
+    for trigger, expansion in sorted(snippets.items(), key=lambda kv: len(kv[0]), reverse=True):
+        trig = trigger.strip()
+        if not trig:
+            continue
+        pattern = re.compile(rf"\b{re.escape(trig)}\b", flags=re.IGNORECASE)
+        if pattern.search(updated):
+            updated = pattern.sub(lambda _: expansion, updated)
+            matched = True
+    return updated, matched
+
+
+def _clean_text(
+    raw_text: str,
+    mode: str = "auto",
+    app_context: str = "general",
+    vocabulary: Optional[list[str]] = None,
+) -> str:
+    text = raw_text.strip()
+    if not text or mode == "raw":
+        return text
+
+    parts = [BASE_CLEANUP_PROMPT]
+    if mode == "bullets":
+        parts.append(FORCE_BULLETS_RULE)
+    elif mode == "auto":
+        parts.append(AUTO_LIST_RULE)
+
+    ctx_note = CONTEXT_INSTRUCTIONS.get(app_context, CONTEXT_INSTRUCTIONS["general"])
+    parts.append(f"\nContext: {ctx_note}")
+
+    if vocabulary:
+        clean_vocab = [v.strip() for v in vocabulary if v.strip()][:50]
+        if clean_vocab:
+            parts.append(
+                "\nPreferred spelling for custom names/terms (use exact casing if heard): "
+                + ", ".join(clean_vocab)
+            )
+
+    system_prompt = "\n".join(parts)
+    max_tokens = max(72, int(len(text.split()) * 2.2) + 40)
+    cleaned = _run_llm(system_prompt, f"Dictated transcript:\n{text}", max_tokens=max_tokens)
+    cleaned = _strip_accidental_quotes(cleaned, text)
+
+    if not cleaned or len(cleaned) > max(len(text) * 2 + 80, 240):
+        return text
+
+    return cleaned
+
+
+def _edit_selected_text(selected_text: str, instruction: str, vocabulary: Optional[list[str]] = None) -> str:
+    prompt = EDIT_SYSTEM_PROMPT
+    if vocabulary:
+        clean_vocab = [v.strip() for v in vocabulary if v.strip()][:50]
+        if clean_vocab:
+            prompt += "\nPreferred spelling for custom terms: " + ", ".join(clean_vocab)
+
+    user_prompt = f"Highlighted text:\n{selected_text}\n\nSpoken instruction:\n{instruction}"
+    max_tokens = max(128, int(len(selected_text.split()) * 2.5) + 64)
+    edited = _run_llm(prompt, user_prompt, max_tokens=max_tokens)
+    edited = _strip_accidental_quotes(edited, selected_text)
+    return edited if edited else selected_text
+
+
+@app.on_event("startup")
+def startup_event() -> None:
+    state.mlx_executor.submit(_load_models)
+
+
+def _run_inference(
+    tmp_path: str,
+    mode: str,
+    app_context: str,
+    selected_text: str,
+    vocabulary: list[str],
+    snippets: dict[str, str],
+) -> dict:
+    # 16kHz 16-bit mono WAV header is 44 bytes; < ~0.25s is < 8000 bytes
+    if os.path.getsize(tmp_path) < 8000:
+        return {
+            "raw_text": "",
+            "text": "",
+            "stt_ms": 0,
+            "cleanup_ms": 0,
+            "too_short": True,
+            "was_edit": False,
+        }
+
+    t0 = time.perf_counter()
+    try:
+        result = state.stt_model.transcribe(tmp_path)
+    except Exception as exc:
+        msg = str(exc).lower()
+        if any(k in msg for k in ("short", "empty", "zero", "shape", "size", "dimension", "length")):
+            return {
+                "raw_text": "",
+                "text": "",
+                "stt_ms": 0,
+                "cleanup_ms": 0,
+                "too_short": True,
+                "was_edit": False,
+            }
+        raise
+
+    raw_text = (getattr(result, "text", None) or str(result)).strip()
+    stt_ms = int((time.perf_counter() - t0) * 1000)
+
+    if not raw_text:
+        return {
+            "raw_text": "",
+            "text": "",
+            "stt_ms": stt_ms,
+            "cleanup_ms": 0,
+            "too_short": True,
+            "was_edit": False,
+        }
+
+    # Speak-to-Edit mode when the user has highlighted text
+    if selected_text.strip():
+        t1 = time.perf_counter()
+        edited = _edit_selected_text(selected_text.strip(), raw_text, vocabulary=vocabulary)
+        cleanup_ms = int((time.perf_counter() - t1) * 1000)
+        return {
+            "raw_text": raw_text,
+            "text": edited,
+            "stt_ms": stt_ms,
+            "cleanup_ms": cleanup_ms,
+            "too_short": False,
+            "was_edit": True,
+        }
+
+    # Exact snippet expansion skips LLM entirely for instant expansion
+    snippet_text, exact_or_inline = _apply_snippets(raw_text, snippets)
+    if exact_or_inline and snippet_text != raw_text and len(raw_text.split()) <= 4:
+        return {
+            "raw_text": raw_text,
+            "text": snippet_text,
+            "stt_ms": stt_ms,
+            "cleanup_ms": 0,
+            "too_short": False,
+            "was_edit": False,
+        }
+
+    cleanup_ms = 0
+    final_text = raw_text
+    if mode != "raw":
+        t1 = time.perf_counter()
+        final_text = _clean_text(
+            raw_text,
+            mode=mode,
+            app_context=app_context,
+            vocabulary=vocabulary,
+        )
+        cleanup_ms = int((time.perf_counter() - t1) * 1000)
+
+    if snippets:
+        final_text, _ = _apply_snippets(final_text, snippets)
+
+    return {
+        "raw_text": raw_text,
+        "text": final_text,
+        "stt_ms": stt_ms,
+        "cleanup_ms": cleanup_ms,
+        "too_short": False,
+        "was_edit": False,
+    }
+
+
+@app.get("/health")
+def health() -> dict:
+    return {
+        "status": state.status,
+        "stage": state.stage,
+        "error": state.error,
+        "stt_model": STT_MODEL_ID,
+        "llm_model": LLM_MODEL_ID,
+    }
+
+
+@app.post("/reformat")
+async def reformat(req: ReformatRequest) -> dict:
+    if state.status != "ready":
+        raise HTTPException(status_code=503, detail=state.stage)
+
+    def _do_reformat() -> dict:
+        t0 = time.perf_counter()
+        out = _clean_text(
+            req.raw_text,
+            mode=req.mode,
+            app_context=req.app_context,
+            vocabulary=req.vocabulary,
+        )
+        ms = int((time.perf_counter() - t0) * 1000)
+        return {"text": out, "cleanup_ms": ms}
+
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(state.mlx_executor, _do_reformat)
+
+
+@app.post("/transcribe")
+async def transcribe(
+    audio: UploadFile = File(...),
+    mode: str = Form("auto"),
+    app_context: str = Form("general"),
+    selected_text: str = Form(""),
+    vocabulary_json: str = Form("[]"),
+    snippets_json: str = Form("{}"),
+) -> dict:
+    if state.status != "ready":
+        raise HTTPException(status_code=503, detail=state.stage)
+
+    try:
+        vocabulary = json.loads(vocabulary_json) if vocabulary_json else []
+        if not isinstance(vocabulary, list):
+            vocabulary = []
+    except Exception:
+        vocabulary = []
+
+    try:
+        snippets = json.loads(snippets_json) if snippets_json else {}
+        if not isinstance(snippets, dict):
+            snippets = {}
+    except Exception:
+        snippets = {}
+
+    suffix = Path(audio.filename or "recording.wav").suffix or ".wav"
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(delete=False, suffix=suffix) as tmp:
+            data = await audio.read()
+            tmp.write(data)
+            tmp_path = tmp.name
+
+        loop = asyncio.get_running_loop()
+        return await loop.run_in_executor(
+            state.mlx_executor,
+            _run_inference,
+            tmp_path,
+            mode,
+            app_context,
+            selected_text,
+            vocabulary,
+            snippets,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        traceback.print_exc()
+        raise HTTPException(status_code=500, detail=str(exc))
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host=HOST, port=PORT, log_level="warning")

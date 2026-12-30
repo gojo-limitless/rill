@@ -1,0 +1,215 @@
+import AppKit
+import Foundation
+import SwiftUI
+
+enum DictationMode: String, CaseIterable, Identifiable, Codable {
+    case auto = "auto"
+    case clean = "clean"
+    case bullets = "bullets"
+    case raw = "raw"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .auto: return "Auto"
+        case .clean: return "Clean"
+        case .bullets: return "Bullets"
+        case .raw: return "Raw"
+        }
+    }
+}
+
+enum AppContextKind: String, Codable {
+    case general = "general"
+    case chat = "chat"
+    case email = "email"
+    case code = "code"
+
+    var label: String {
+        switch self {
+        case .general: return "Auto"
+        case .chat: return "Chat"
+        case .email: return "Mail"
+        case .code: return "Code"
+        }
+    }
+
+    static func detectFrontmost() -> (appName: String, context: AppContextKind) {
+        guard let app = NSWorkspace.shared.frontmostApplication else {
+            return ("Mac", .general)
+        }
+        let name = app.localizedName ?? "App"
+        let bundle = (app.bundleIdentifier ?? "").lowercased()
+
+        let chatIds = ["slack", "discord", "mobilesms", "whatsapp", "telegram", "messages", "teams", "signal"]
+        if chatIds.contains(where: { bundle.contains($0) }) {
+            return (name, .chat)
+        }
+
+        let emailIds = ["apple.mail", "superhuman", "spark", "mimestream", "outlook", "thunderbird"]
+        if emailIds.contains(where: { bundle.contains($0) }) {
+            return (name, .email)
+        }
+
+        let codeIds = ["cursor", "vscode", "xcode", "terminal", "iterm", "warp", "ghostty", "zed", "jetbrains", "antigravity", "windsurf"]
+        if codeIds.contains(where: { bundle.contains($0) }) {
+            return (name, .code)
+        }
+
+        return (name, .general)
+    }
+}
+
+struct VoiceSnippet: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var trigger: String
+    var expansion: String
+}
+
+struct DictationHistoryItem: Identifiable, Codable, Equatable {
+    var id: UUID = UUID()
+    var timestamp: Date = Date()
+    var rawText: String
+    var formattedText: String
+    var mode: String
+    var appName: String
+    var sttMs: Int
+    var cleanupMs: Int
+    var wasEdit: Bool
+
+    var totalMs: Int { sttMs + cleanupMs }
+}
+
+enum DictationPhase: Equatable {
+    case idle
+    case recording(isEditMode: Bool)
+    case processing(isEditMode: Bool)
+    case pasted(String)
+    case error(String)
+}
+
+enum EngineStatus: Equatable {
+    case starting
+    case loading(String)
+    case ready
+    case error(String)
+
+    var label: String {
+        switch self {
+        case .starting: return "Starting Local AI..."
+        case .loading(let stage): return stage
+        case .ready: return "Local AI · Ready"
+        case .error(let msg): return "Error: \(msg)"
+        }
+    }
+
+    var isReady: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+}
+
+@MainActor
+final class AppState: ObservableObject {
+    @Published var engineStatus: EngineStatus = .starting
+    @Published var phase: DictationPhase = .idle
+    @Published var audioLevel: Float = 0.0
+
+    @Published var mode: DictationMode = .auto {
+        didSet { UserDefaults.standard.set(mode.rawValue, forKey: "rill.mode") }
+    }
+    @Published var appAwareTone: Bool = true {
+        didSet { UserDefaults.standard.set(appAwareTone, forKey: "rill.appAwareTone") }
+    }
+    @Published var speakToEditEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(speakToEditEnabled, forKey: "rill.speakToEdit") }
+    }
+    @Published var keepInClipboard: Bool = true {
+        didSet { UserDefaults.standard.set(keepInClipboard, forKey: "rill.keepInClipboard") }
+    }
+
+    @Published var vocabulary: [String] = [] {
+        didSet { saveCodable(vocabulary, key: "rill.vocabulary") }
+    }
+    @Published var snippets: [VoiceSnippet] = [] {
+        didSet { saveCodable(snippets, key: "rill.snippets") }
+    }
+    @Published var history: [DictationHistoryItem] = [] {
+        didSet { saveCodable(history, key: "rill.history") }
+    }
+
+    @Published var hasMicrophonePermission: Bool = false
+    @Published var hasAccessibilityPermission: Bool = false
+
+    var totalWordsDictated: Int {
+        history.reduce(0) { $0 + $1.formattedText.split(separator: " ").count }
+    }
+
+    var averageLatencyMs: Int? {
+        let valid = history.map(\.totalMs).filter { $0 > 0 }
+        guard !valid.isEmpty else { return nil }
+        return valid.reduce(0, +) / valid.count
+    }
+
+    init() {
+        let d = UserDefaults.standard
+        if let rawMode = d.string(forKey: "rill.mode"), let m = DictationMode(rawValue: rawMode) {
+            self.mode = m
+        }
+        if d.object(forKey: "rill.appAwareTone") != nil {
+            self.appAwareTone = d.bool(forKey: "rill.appAwareTone")
+        }
+        if d.object(forKey: "rill.speakToEdit") != nil {
+            self.speakToEditEnabled = d.bool(forKey: "rill.speakToEdit")
+        }
+        if d.object(forKey: "rill.keepInClipboard") != nil {
+            self.keepInClipboard = d.bool(forKey: "rill.keepInClipboard")
+        }
+
+        if let savedVocab: [String] = loadCodable(key: "rill.vocabulary") {
+            self.vocabulary = savedVocab
+        } else {
+            self.vocabulary = ["Rill", "MLX", "Parakeet", "Qwen", "GitHub"]
+        }
+
+        if let savedSnippets: [VoiceSnippet] = loadCodable(key: "rill.snippets") {
+            self.snippets = savedSnippets
+        } else {
+            self.snippets = [
+                VoiceSnippet(trigger: "my github", expansion: "https://github.com/"),
+                VoiceSnippet(trigger: "pr checklist", expansion: "- [ ] Tested locally\n- [ ] Updated README\n- [ ] Ready for review")
+            ]
+        }
+
+        if let savedHistory: [DictationHistoryItem] = loadCodable(key: "rill.history") {
+            self.history = savedHistory
+        }
+    }
+
+    func recordHistory(_ item: DictationHistoryItem) {
+        history.insert(item, at: 0)
+        if history.count > 25 {
+            history = Array(history.prefix(25))
+        }
+    }
+
+    func snippetDictionary() -> [String: String] {
+        var map: [String: String] = [:]
+        for s in snippets where !s.trigger.trimmingCharacters(in: .whitespaces).isEmpty {
+            map[s.trigger.trimmingCharacters(in: .whitespaces)] = s.expansion
+        }
+        return map
+    }
+
+    private func saveCodable<T: Encodable>(_ value: T, key: String) {
+        if let data = try? JSONEncoder().encode(value) {
+            UserDefaults.standard.set(data, forKey: key)
+        }
+    }
+
+    private func loadCodable<T: Decodable>(key: String) -> T? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        return try? JSONDecoder().decode(T.self, from: data)
+    }
+}
