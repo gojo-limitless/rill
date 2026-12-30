@@ -121,6 +121,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onDeleteEnhancedAddon: { [weak self] in
                     self?.handleDeleteEnhancedAddon()
                 },
+                onPolishHistoryItem: { [weak self] item in
+                    self?.handlePolishHistoryItem(item)
+                },
                 onRefreshPermissions: { [weak self] in
                     self?.refreshPermissions(promptAccessibility: false)
                 },
@@ -304,6 +307,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
+    private func handlePolishHistoryItem(_ item: DictationHistoryItem) {
+        guard state.engineStatus.isReady, state.polishingItemId == nil else { return }
+        state.polishingItemId = item.id
+        let vocab = state.vocabulary
+        let sourceText = item.rawText.isEmpty ? item.formattedText : item.rawText
+        Task {
+            defer {
+                Task { @MainActor in
+                    self.state.polishingItemId = nil
+                }
+            }
+            do {
+                let res = try await backend.reformat(
+                    rawText: sourceText,
+                    mode: .polish,
+                    appContext: .email,
+                    vocabulary: vocab
+                )
+                let polished = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !polished.isEmpty else { return }
+                await MainActor.run {
+                    if let idx = self.state.history.firstIndex(where: { $0.id == item.id }) {
+                        self.state.history[idx].formattedText = polished
+                        self.state.history[idx].mode = "polish"
+                    }
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(polished, forType: .string)
+                }
+            } catch {
+                // Keep original item intact if polish fails
+            }
+        }
+    }
+
     private func handleDeleteEnhancedAddon() {
         state.writingEngine = .standard
         state.enhancedDownloaded = false
@@ -430,13 +467,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let snippets = state.snippetDictionary()
         let keepInClipboard = state.keepInClipboard
         let languageStyle = state.languageStyle
+        let dictationMode: DictationMode = state.professionalPolish ? .polish : .auto
 
         Task {
             defer { try? FileManager.default.removeItem(at: rec.url) }
             do {
                 let result = try await backend.transcribe(
                     wavURL: rec.url,
-                    mode: .auto,
+                    mode: dictationMode,
                     appContext: appContext,
                     selectedText: selectedText,
                     vocabulary: vocabulary,
@@ -456,7 +494,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     DictationHistoryItem(
                         rawText: result.raw_text,
                         formattedText: cleaned,
-                        mode: "auto",
+                        mode: dictationMode.rawValue,
                         appName: appName,
                         sttMs: result.stt_ms,
                         cleanupMs: result.cleanup_ms,

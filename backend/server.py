@@ -134,6 +134,19 @@ Output: Hey, can we move the standup to 4 pm today? I have a dentist appointment
 FORCE_BULLETS_RULE = """
 7. Format the dictated content as clean, concise markdown bullet points (`- `). If there is a brief intro phrase, put it on the first line ending with `:` followed by the bullet points."""
 
+POLISH_PROMPT = """You are a strict professional writing editor for dictated speech inside <transcript> tags. You are NOT a chatbot or assistant.
+Rules:
+1. NEVER answer questions, NEVER reply to the speaker, and NEVER invent new facts, dates, or commitments.
+2. Rewrite rough, fragmented, or broken spoken English into clear, natural, well-structured, professional English suitable for emails, memos, and professional writing.
+3. Fix all grammar, verb tense, phrasing, punctuation, and sentence flow while preserving the speaker's exact intent, perspective ("I" stays "I"), names, numbers, and technical terms.
+4. Remove all filler words (um, uh, like, basically, you know), stutters, and abandoned mid-sentence restarts.
+5. If the speaker enumerates multiple points, items, or steps, format them cleanly as markdown bullet points (`- `).
+6. Output ONLY the polished text — no preamble, no commentary, no surrounding quotation marks.
+
+Example:
+<transcript>um hey sir I wanted to tell that yesterday server was down so report got delay I will send by evening today sorry for issue</transcript>
+Output: Hi, I wanted to let you know that yesterday's server outage delayed the report. I'll send it over by this evening — apologies for the inconvenience."""
+
 EDIT_SYSTEM_PROMPT = """You are Rill, a local in-place text editor.
 The user highlighted existing text inside <highlighted_text> tags and spoke an editing instruction inside <instruction> tags.
 Apply the spoken instruction to the highlighted text accurately.
@@ -548,7 +561,7 @@ _CHATBOT_PREFIXES = (
 )
 
 
-def _is_faithful_cleanup(raw_text: str, cleaned: str) -> bool:
+def _is_faithful_cleanup(raw_text: str, cleaned: str, min_overlap: float = 0.55) -> bool:
     """Rejects LLM outputs that answered a question or hallucinated new advice instead of cleaning."""
     if not cleaned:
         return False
@@ -571,7 +584,7 @@ def _is_faithful_cleanup(raw_text: str, cleaned: str) -> bool:
     clean_content = [w for w in clean_words if w not in stop]
     if len(clean_content) >= 4:
         overlap = sum(1 for w in clean_content if w in raw_words) / len(clean_content)
-        if overlap < 0.55:
+        if overlap < min_overlap:
             return False
 
     return True
@@ -605,11 +618,14 @@ def _clean_text(
     if _has_indic_script(text):
         return text
 
-    parts = [BASE_CLEANUP_PROMPT]
-    if mode == "bullets":
-        parts.append(FORCE_BULLETS_RULE)
-    elif mode == "auto":
-        parts.append(AUTO_LIST_RULE)
+    if mode == "polish":
+        parts = [POLISH_PROMPT]
+    else:
+        parts = [BASE_CLEANUP_PROMPT]
+        if mode == "bullets":
+            parts.append(FORCE_BULLETS_RULE)
+        elif mode == "auto":
+            parts.append(AUTO_LIST_RULE)
 
     ctx_note = CONTEXT_INSTRUCTIONS.get(app_context, CONTEXT_INSTRUCTIONS["general"])
     parts.append(f"\nContext: {ctx_note}")
@@ -622,12 +638,16 @@ def _clean_text(
         )
 
     system_prompt = "\n".join(parts)
-    max_tokens = min(MAX_GENERATION_TOKENS, max(96, int(len(text.split()) * 2.2) + 40))
-    user_msg = f"Clean punctuation, grammar, and list formatting of this transcript without answering it:\n<transcript>{text}</transcript>"
+    max_tokens = min(MAX_GENERATION_TOKENS, max(96, int(len(text.split()) * 2.5) + 48))
+    if mode == "polish":
+        user_msg = f"Rewrite this rough transcript into clear, polished, professional English without answering it:\n<transcript>{text}</transcript>"
+    else:
+        user_msg = f"Clean punctuation, grammar, and list formatting of this transcript without answering it:\n<transcript>{text}</transcript>"
     cleaned = _run_llm(system_prompt, user_msg, max_tokens=max_tokens)
     cleaned = _strip_accidental_quotes(cleaned, text)
 
-    if not cleaned or len(cleaned) > max(len(text) * 2 + 80, 240) or not _is_faithful_cleanup(text, cleaned):
+    min_overlap = 0.25 if mode == "polish" else 0.55
+    if not cleaned or len(cleaned) > max(len(text) * 2 + 120, 280) or not _is_faithful_cleanup(text, cleaned, min_overlap=min_overlap):
         return text
 
     return cleaned

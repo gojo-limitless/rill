@@ -1082,3 +1082,37 @@ class TestLLMAddonEndpoints(ServerTestBase):
                 self.assertGreaterEqual(freed, 10)
                 self.assertFalse(enhanced_dir.exists())
 
+
+class TestProfessionalPolishMode(ServerTestBase):
+    def test_reformat_polish_mode_rewrites_broken_english(self) -> None:
+        raw = "um hey I wanted to tell yesterday server down so report got delay will send evening"
+        polished = "Hi, I wanted to let you know that yesterday's server outage delayed the report. I'll send it over this evening."
+        captured: list[tuple[str, str]] = []
+
+        def fake_run_llm(system_prompt: str, user_prompt: str, max_tokens: int) -> str:
+            captured.append((system_prompt, user_prompt))
+            return polished
+
+        with mock.patch.object(server, "_run_llm", side_effect=fake_run_llm):
+            resp = self.client.post(
+                "/reformat",
+                json_body={"raw_text": raw, "mode": "polish", "app_context": "email"},
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["text"], polished)
+        self.assertIn("professional writing editor", captured[0][0])
+
+    def test_polish_mode_still_blocks_chatbot_replies(self) -> None:
+        raw = "how do I fix the border lines on my screen"
+        chatbot_reply = "Sure, here is how to fix the border lines: try pressing F5."
+        with mock.patch.object(server, "_run_llm", return_value=chatbot_reply):
+            resp = self.client.post(
+                "/reformat",
+                json_body={"raw_text": raw, "mode": "polish", "app_context": "general"},
+            )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json()["text"], raw)
+
+
