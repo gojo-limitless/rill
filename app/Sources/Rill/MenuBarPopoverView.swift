@@ -6,7 +6,6 @@ struct MenuBarPopoverView: View {
     let onSelectLanguage: (LanguageStyle) -> Void
     let onSelectWritingEngine: (WritingEngineTier) -> Void
     let onDeleteEnhancedAddon: () -> Void
-    let onPolishHistoryItem: (DictationHistoryItem) -> Void
     let onRefreshPermissions: () -> Void
     let onResetAccessibility: () -> Void
     let onOpenDictionary: () -> Void
@@ -118,9 +117,6 @@ struct MenuBarPopoverView: View {
 
             // Smart Toggles
             VStack(alignment: .leading, spacing: 7) {
-                Toggle("Rewrite", isOn: $state.professionalPolish)
-                    .font(.caption)
-                    .help("Rewrite rough or broken English into clear, professional writing")
                 Toggle("Speak-to-edit highlighted text", isOn: $state.speakToEditEnabled)
                     .font(.caption)
                 Toggle("Keep dictated text in clipboard", isOn: $state.keepInClipboard)
@@ -240,11 +236,7 @@ struct MenuBarPopoverView: View {
                     ScrollView(.vertical) {
                         VStack(spacing: 6) {
                             ForEach(state.history) { item in
-                                HistoryCardView(
-                                    item: item,
-                                    isPolishing: state.polishingItemId == item.id,
-                                    onPolish: { onPolishHistoryItem(item) }
-                                )
+                                HistoryCardView(item: item)
                             }
                         }
                         .padding(.trailing, 2)
@@ -328,8 +320,6 @@ struct MenuBarPopoverView: View {
 
 struct HistoryCardView: View {
     let item: DictationHistoryItem
-    let isPolishing: Bool
-    let onPolish: () -> Void
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -338,45 +328,20 @@ struct HistoryCardView: View {
                     .font(.caption)
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 5) {
-                    Text(item.timestamp, style: .relative)
-                        .font(.system(size: 9.5))
-                        .foregroundColor(.secondary)
-                    if item.mode == "polish" {
-                        Text("Rewritten")
-                            .font(.system(size: 8.5, weight: .medium))
-                            .padding(.horizontal, 4)
-                            .padding(.vertical, 1)
-                            .background(Capsule().fill(Color.green.opacity(0.14)))
-                            .foregroundColor(.green)
-                    }
-                }
+                Text(item.timestamp, style: .relative)
+                    .font(.system(size: 9.5))
+                    .foregroundColor(.secondary)
             }
-            HStack(spacing: 6) {
-                if isPolishing {
-                    ProgressView()
-                        .controlSize(.mini)
-                        .scaleEffect(0.7)
-                } else {
-                    Button(action: onPolish) {
-                        Image(systemName: "sparkles")
-                            .font(.system(size: 10.5))
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help("Rewrite professionally & copy to clipboard")
-                }
-                Button {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(item.formattedText, forType: .string)
-                } label: {
-                    Image(systemName: "doc.on.doc")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Copy text")
+            Button {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(item.formattedText, forType: .string)
+            } label: {
+                Image(systemName: "doc.on.doc")
+                    .font(.system(size: 10.5))
+                    .foregroundColor(.secondary)
             }
+            .buttonStyle(.plain)
+            .help("Copy text")
             .padding(.top, 2)
         }
         .padding(7)

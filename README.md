@@ -131,7 +131,6 @@ open Rill.app
   - **Hindi → English** & **Hinglish (Roman)**
   - **Tamil / Telugu / Kannada / Malayalam** (`ta-te-kn-ml`, 37.0 MB — auto-detects within pack)
   - **Gujarati / Bengali / Punjabi / Odia / Assamese** (`gu-bn-pa-si-or-as`, 36.5 MB — auto-detects within pack)
-- **Rewrite Mode + One-Click Sparkle**: Flip **Rewrite** ON in the menu bar when writing emails or docs to turn rough or broken spoken English into crisp, professional prose — or click the sparkle icon (`✦`) on any item in **Recent Dictations** to rewrite and copy it on demand.
 - **Smart Auto-Formatting + Optional Gemma 4 Add-On**: Uses lightweight **Qwen 2.5 1.5B** by default to clean grammar and format enumerated speech (*"three points..."*, *"first..., second..., third..."*) into clean bullets without answering dictated questions — plus an optional **Enhanced (Gemma 4 E2B)** toggle in the menu bar that you can download, disable, or delete from disk anytime.
 - **Smart Tone (App-Aware)**: Silently adapts punctuation and tone to the app you're typing in — casual in **Slack / Messages / WhatsApp**, structured in **Mail**, and symbol-preserving in **Cursor / VS Code / Terminal**.
 - **Select-Text + Speak-to-Edit**: Highlight any text in any app, hold **Right `⌥`**, and speak an edit instruction (*"make this shorter"*, *"more polite"*, *"turn into bullets"*) to rewrite it in-place on-device.

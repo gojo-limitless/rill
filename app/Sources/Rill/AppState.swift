@@ -57,7 +57,6 @@ enum WritingEngineTier: String, CaseIterable, Identifiable, Codable {
 
 enum DictationMode: String, CaseIterable, Identifiable, Codable {
     case auto = "auto"
-    case polish = "polish"
     case clean = "clean"
     case bullets = "bullets"
     case raw = "raw"
@@ -67,7 +66,6 @@ enum DictationMode: String, CaseIterable, Identifiable, Codable {
     var title: String {
         switch self {
         case .auto: return "Auto"
-        case .polish: return "Polish"
         case .clean: return "Clean"
         case .bullets: return "Bullets"
         case .raw: return "Raw"
@@ -220,16 +218,12 @@ final class AppState: ObservableObject {
     @Published var appAwareTone: Bool = true {
         didSet { UserDefaults.standard.set(appAwareTone, forKey: "rill.appAwareTone") }
     }
-    @Published var professionalPolish: Bool = false {
-        didSet { UserDefaults.standard.set(professionalPolish, forKey: "rill.professionalPolish") }
-    }
     @Published var speakToEditEnabled: Bool = true {
         didSet { UserDefaults.standard.set(speakToEditEnabled, forKey: "rill.speakToEdit") }
     }
     @Published var keepInClipboard: Bool = true {
         didSet { UserDefaults.standard.set(keepInClipboard, forKey: "rill.keepInClipboard") }
     }
-    @Published var polishingItemId: UUID? = nil
 
     @Published var vocabulary: [String] = [] {
         didSet { saveCodable(vocabulary, key: "rill.vocabulary") }
@@ -296,9 +290,6 @@ final class AppState: ObservableObject {
         }
         if d.object(forKey: "rill.appAwareTone") != nil {
             self.appAwareTone = d.bool(forKey: "rill.appAwareTone")
-        }
-        if d.object(forKey: "rill.professionalPolish") != nil {
-            self.professionalPolish = d.bool(forKey: "rill.professionalPolish")
         }
         if d.object(forKey: "rill.speakToEdit") != nil {
             self.speakToEditEnabled = d.bool(forKey: "rill.speakToEdit")
