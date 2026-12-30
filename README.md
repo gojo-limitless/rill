@@ -45,7 +45,7 @@ Most voice dictation apps either charge **$12–$19/month** and upload your voic
 
 ### macOS (14+ · Apple Silicon)
 
-1. Download **`Rill-0.7.0-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.7.1-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
@@ -61,10 +61,10 @@ Most voice dictation apps either charge **$12–$19/month** and upload your voic
 
 ### Linux (Ubuntu 20.04 LTS / 22.04 LTS / 24.04 LTS+)
 
-1. Download **`rill_0.7.0_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`rill_0.7.1_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Install with one command (automatically pulls GTK3, PortAudio, `xclip`, and `xdotool`):
    ```bash
-   sudo apt install ./rill_0.7.0_amd64.deb
+   sudo apt install ./rill_0.7.1_amd64.deb
    ```
    *(On Wayland — Ubuntu 22.04/24.04 default — also install `sudo apt install wl-clipboard wtype` for native Wayland pasting.)*
 3. Launch **Rill** from your Ubuntu App Launcher (or run `rill`). On first run, Rill automatically sets up its isolated Python 3.12 runtime and downloads Telegram TinyASR (~30 MB) + Qwen 2.5 1.5B GGUF (~1 GB).
