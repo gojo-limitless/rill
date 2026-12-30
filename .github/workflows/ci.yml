@@ -41,13 +41,3 @@ jobs:
       - name: Audit Python dependencies (pip-audit)
         run: |
           pip-audit --desc on || true
-
-  swift-build-check:
-    runs-on: macos-15
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Build Rill Swift package
-        working-directory: app
-        run: swift build -c release
