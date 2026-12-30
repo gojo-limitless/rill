@@ -4,7 +4,7 @@
 
 # Rill
 
-[![Tests & Security CI](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml/badge.svg)](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml)
+[![Tests & Security CI](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-4CEB8F.svg)](LICENSE)
 
 **Fast, private voice dictation for Mac — powered by Telegram TinyASR (~30 MB, ~60 ms) + local Qwen 2.5 cleanup. English + 13 Indian languages, 100% on-device.**
