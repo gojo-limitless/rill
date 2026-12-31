@@ -13,6 +13,7 @@ mkdir -p "$OUT_DIR" \
     "$STAGE/DEBIAN" \
     "$STAGE/opt/rill/backend" \
     "$STAGE/opt/rill/linux" \
+    "$STAGE/opt/rill/assets/sounds" \
     "$STAGE/usr/bin" \
     "$STAGE/usr/share/applications" \
     "$STAGE/usr/share/icons/hicolor/256x256/apps"
@@ -22,6 +23,9 @@ cp "$ROOT_DIR/backend/server.py" "$STAGE/opt/rill/backend/"
 cp "$ROOT_DIR/backend/pyproject.toml" "$STAGE/opt/rill/backend/"
 cp "$ROOT_DIR/linux/rill_linux.py" "$STAGE/opt/rill/linux/"
 chmod 755 "$STAGE/opt/rill/linux/rill_linux.py"
+if [ -d "$ROOT_DIR/assets/sounds" ]; then
+    cp "$ROOT_DIR/assets/sounds/"*.wav "$STAGE/opt/rill/assets/sounds/" 2>/dev/null || true
+fi
 
 # Icon
 cp "$ROOT_DIR/assets/rill-logo.png" "$STAGE/usr/share/icons/hicolor/256x256/apps/rill.png"
@@ -31,9 +35,15 @@ cat > "$STAGE/usr/bin/rill" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Fast path for Wayland global hotkey bindings (`rill --toggle` / `rill --cancel`)
+if [ "${1:-}" = "--toggle" ] || [ "${1:-}" = "--cancel" ]; then
+    exec /usr/bin/python3 /opt/rill/linux/rill_linux.py "$@"
+fi
+
 RILL_HOME="${XDG_DATA_HOME:-$HOME/.local/share}/rill"
 BACKEND_DIR="$RILL_HOME/backend"
-mkdir -p "$BACKEND_DIR"
+UI_LIBS="$RILL_HOME/ui-libs"
+mkdir -p "$BACKEND_DIR" "$UI_LIBS"
 
 cp /opt/rill/backend/server.py "$BACKEND_DIR/server.py"
 cp /opt/rill/backend/pyproject.toml "$BACKEND_DIR/pyproject.toml"
@@ -41,8 +51,8 @@ cp /opt/rill/backend/pyproject.toml "$BACKEND_DIR/pyproject.toml"
 EXPECTED_STAMP="$(sha256sum "$BACKEND_DIR/pyproject.toml" | awk '{print $1}')"
 CURRENT_STAMP="$(cat "$BACKEND_DIR/.deps_stamp" 2>/dev/null || true)"
 
+UV_BIN="$(command -v uv || echo "$HOME/.local/bin/uv")"
 if [ ! -x "$BACKEND_DIR/.venv/bin/python" ] || [ "$CURRENT_STAMP" != "$EXPECTED_STAMP" ]; then
-    UV_BIN="$(command -v uv || echo "$HOME/.local/bin/uv")"
     if [ ! -x "$UV_BIN" ]; then
         echo "[Rill] First-time setup: installing uv runtime..."
         curl -LsSf https://astral.sh/uv/install.sh | sh
@@ -53,11 +63,19 @@ if [ ! -x "$BACKEND_DIR/.venv/bin/python" ] || [ "$CURRENT_STAMP" != "$EXPECTED_
     echo "$EXPECTED_STAMP" > "$BACKEND_DIR/.deps_stamp"
 fi
 
-# Include system GTK3 PyGObject bindings so GTK3 works inside the isolated venv
-SYS_GI="$(python3 -c 'import gi, os; print(os.path.dirname(os.path.dirname(gi.__file__)))' 2>/dev/null || echo "/usr/lib/python3/dist-packages")"
-export PYTHONPATH="${SYS_GI}:${PYTHONPATH:-}"
+if [ ! -d "$UI_LIBS/pynput" ]; then
+    if [ -x "$UV_BIN" ]; then
+        echo "[Rill] Installing lightweight hotkey bindings..."
+        "$UV_BIN" pip install --no-deps --target "$UI_LIBS" pynput python-xlib six >/dev/null 2>&1 || true
+    fi
+fi
 
-exec "$BACKEND_DIR/.venv/bin/python" /opt/rill/linux/rill_linux.py "$@"
+export RILL_BACKEND_PYTHON="$BACKEND_DIR/.venv/bin/python"
+export RILL_BACKEND_DIR="$BACKEND_DIR"
+export RILL_LLM_TIER="standard"
+export PYTHONPATH="${UI_LIBS}:${PYTHONPATH:-}"
+
+exec /usr/bin/python3 /opt/rill/linux/rill_linux.py "$@"
 EOF
 chmod 755 "$STAGE/usr/bin/rill"
 

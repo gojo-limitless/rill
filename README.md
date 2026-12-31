@@ -7,7 +7,7 @@
 [![Tests & Security CI](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gojo-limitless/rill/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-4CEB8F.svg)](LICENSE)
 
-**Fast, private voice dictation for macOS & Ubuntu Linux — powered by Telegram TinyASR (~30 MB, ~60 ms) + lightweight Qwen 2.5 cleanup (with optional Gemma 4 E2B add-on). English + 13 Indian languages, 100% on-device.**
+**Fast, private voice dictation for macOS & Linux (Ubuntu & Fedora) — powered by Telegram TinyASR (~30 MB, ~60 ms) + lightweight Qwen 2.5 cleanup (with optional Gemma 4 E2B add-on on macOS). English + 13 Indian languages, 100% on-device.**
 
 Hold a key, speak naturally, release — Rill transcribes your speech in **~60 ms**, strips filler words, fixes punctuation and grammar, formats spoken lists into clean bullets, and pastes straight at your cursor. Zero subscriptions, zero cloud uploads, zero Terminal setup.
 
@@ -39,7 +39,7 @@ Most voice dictation apps either charge **$12–$19/month** and upload your voic
 | **Direct Cursor Dictation** | ✅ Any app + clipboard copy | ✅ Yes | ❌ Meeting notes only | ✅ Yes | ⚠️ Often clipboard-only |
 | **Smart Cleanup & Self-Correction** | ✅ Qwen 2.5 + **Optional Gemma 4** | ✅ Cloud cleanup | ✅ Meeting summaries | ✅ Cloud / Paid tier | ❌ Usually raw transcript |
 | **Indian Languages + Hinglish** | ✅ **13 Indian langs** (~30 MB packs) | ✅ Strong (cloud) | ❌ English-focused | ⚠️ Limited | ⚠️ Large multilingual models |
-| **macOS + Linux (Ubuntu `.deb`)** | ✅ **Both (`.dmg` + `.deb`)** | ⚠️ macOS / Windows | ❌ macOS / iOS only | ❌ macOS / Windows / iOS | ⚠️ Mostly CLI or single-OS |
+| **macOS + Linux (Ubuntu `.deb` & Fedora `.rpm`)** | ✅ **All three (`.dmg`, `.deb`, `.rpm`)** | ⚠️ macOS / Windows | ❌ macOS / iOS only | ❌ macOS / Windows / iOS | ⚠️ Mostly CLI or single-OS |
 | **Security & Transparency** | ✅ Open source, `SECURITY.md`, CodeQL, 66 security tests, password-field exclusion, SHA-256 releases | ❌ Closed source | ❌ Closed source | ❌ Closed source | ⚠️ Rarely security-hardened |
 
 ---
@@ -77,8 +77,8 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 ### macOS (14+ · Apple Silicon)
 
-1. Download **`Rill-0.8.2-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
-2. Open the `.dmg` and drag **Rill** into **Applications**.
+1. Download **`Rill-0.8.3-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+2. Open the `.dmg` and drag **Rill** into **Applications** *(to upgrade, replace the existing app — Rill automatically syncs updated AI packages on launch)*.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
    > Because Rill is free and open-source (without a paid $99/yr Apple Developer ID yet), macOS Gatekeeper may warn on first launch. To open it once:
@@ -91,16 +91,40 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 *(You can reopen the walkthrough anytime via the **`?`** icon in Rill's menu bar popover.)*
 
-### Linux (Ubuntu 20.04 LTS / 22.04 LTS / 24.04 LTS+)
+### Linux — Ubuntu (20.04 LTS / 22.04 LTS / 24.04 LTS+)
 
-1. Download **`rill_0.8.2_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
-2. Install with one command (automatically pulls GTK3, PortAudio, `xclip`, and `xdotool`):
+1. Download **`rill_0.8.3_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+2. **Install or Upgrade** with one command (automatically pulls GTK3, PipeWire/PulseAudio, `xclip`, and `xdotool`):
    ```bash
-   sudo apt install ./rill_0.8.2_amd64.deb
+   sudo apt install ./rill_0.8.3_amd64.deb
    ```
-   *(On Wayland — Ubuntu 22.04/24.04 default — also install `sudo apt install wl-clipboard wtype` for native Wayland pasting.)*
-3. Launch **Rill** from your Ubuntu App Launcher (or run `rill`). On first run, Rill automatically sets up its isolated Python 3.12 runtime and downloads Telegram TinyASR (~30 MB) + Qwen 2.5 1.5B GGUF (~1 GB).
-4. Dictate anywhere using **Hold Right `Alt`** (push-to-talk) or **`Alt + Space`** (toggle).
+   *(On Wayland, also install `sudo apt install wl-clipboard wtype` or `ydotool` for Wayland pasting.)*
+3. Launch **Rill** from your Ubuntu App Launcher (or run `rill`). On first run (or after an upgrade), Rill automatically syncs its isolated Python 3.12 runtime and downloads Telegram TinyASR (~30 MB) + Qwen 2.5 1.5B GGUF (~1 GB).
+4. Dictate anywhere using **Hold Right `Alt`** (X11), **`Alt + Space`** (X11), or **`Ctrl + Alt + Space`** (GNOME Wayland — auto-registered!).
+
+### Linux — Fedora (39 / 40 / 41 / 42 / 45+ · GNOME Wayland & X11)
+
+1. Download **`rill-0.8.3-1.noarch.rpm`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+2. **First-time Install**:
+   ```bash
+   sudo dnf install ./rill-0.8.3-1.noarch.rpm
+   ```
+3. **Upgrade** from an earlier RPM:
+   ```bash
+   pkill -f rill_linux.py || true
+   sudo dnf upgrade ./rill-0.8.3-1.noarch.rpm
+   ```
+4. Launch **Rill** from your Fedora App Launcher (or run `nohup rill >/tmp/rill-ui.log 2>&1 &`).
+   - On GNOME Wayland, Rill automatically registers **`Ctrl + Alt + Space`** → `/usr/bin/rill --toggle` so dictation works across every Wayland app.
+   - *(Optional)* For hands-free auto-paste on GNOME Mutter Wayland (instead of pressing `Ctrl+V` after copy), enable `ydotool`:
+     ```bash
+     sudo dnf install ydotool && sudo systemctl enable --now ydotool
+     ```
+5. **Uninstall (Fedora)**:
+   ```bash
+   sudo dnf remove rill
+   rm -rf ~/.local/share/rill ~/.local/state/rill
+   ```
 
 ### Build from Source (macOS / Linux Developers)
 

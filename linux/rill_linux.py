@@ -7,11 +7,13 @@ Supports both X11 (xclip + xdotool) and Wayland (wl-copy + wtype/ydotool).
 
 from __future__ import annotations
 
+import array
 import json
 import math
 import os
 import secrets
 import shutil
+import signal
 import socket
 import subprocess
 import sys
@@ -39,9 +41,10 @@ except (ValueError, ImportError):
     except (ValueError, ImportError):
         AppIndicator = None
 
-import numpy as np  # noqa: E402
-import sounddevice as sd  # noqa: E402
-from pynput import keyboard  # noqa: E402
+try:
+    from pynput import keyboard  # noqa: E402
+except Exception:
+    keyboard = None
 
 LANGUAGE_OPTIONS = [
     ("English", "en-es-it-pt", "auto"),
@@ -55,6 +58,63 @@ LANGUAGE_OPTIONS = [
 STATE_DIR = Path.home() / ".local" / "state" / "rill"
 CONFIG_FILE = STATE_DIR / "config.json"
 LOG_FILE = STATE_DIR / "backend.log"
+CONTROL_SOCK = STATE_DIR / "control.sock"
+SOUNDS_DIR = Path("/opt/rill/assets/sounds")
+
+
+def _send_control_command(cmd: str) -> bool:
+    """Send a command (e.g. 'toggle') to a running Rill instance via private Unix socket."""
+    if not CONTROL_SOCK.exists():
+        return False
+    try:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as s:
+            s.settimeout(1.5)
+            s.connect(str(CONTROL_SOCK))
+            s.sendall(cmd.encode("utf-8"))
+            return True
+    except OSError:
+        return False
+
+
+def _play_cue(filename: str) -> None:
+    """Play a short futuristic WAV cue asynchronously on PipeWire/PulseAudio/ALSA."""
+    candidates = [
+        SOUNDS_DIR / filename,
+        Path(__file__).resolve().parent.parent / "assets" / "sounds" / filename,
+    ]
+    wav = next((p for p in candidates if p.is_file()), None)
+    if wav is None:
+        return
+    for player in ("pw-play", "paplay", "aplay"):
+        exe = shutil.which(player)
+        if exe:
+            try:
+                subprocess.Popen(
+                    [exe, str(wav)],
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                )
+            except OSError:
+                pass
+            return
+
+
+def _milestone_badge(words: int) -> str:
+    tiers = [
+        (100_000, "100K Master"),
+        (50_000, "50K Legend"),
+        (25_000, "25K Novelist"),
+        (10_000, "10K Author"),
+        (5_000, "5K Writer"),
+        (1_000, "1K Club"),
+        (500, "Smooth Talker"),
+        (100, "In the Flow"),
+        (0, "First Spark"),
+    ]
+    for threshold, label in tiers:
+        if words >= threshold:
+            return label
+    return "First Spark"
 
 
 def _pick_ephemeral_port() -> int:
@@ -67,15 +127,24 @@ def _is_wayland() -> bool:
     return bool(os.environ.get("WAYLAND_DISPLAY")) or os.environ.get("XDG_SESSION_TYPE") == "wayland"
 
 
-def _paste_at_cursor(text: str) -> None:
-    """Copy text to clipboard and trigger Ctrl+V on X11 or Wayland."""
+def _paste_at_cursor(text: str) -> bool:
+    """Copy text to clipboard and attempt Ctrl+V on X11 or Wayland (including GNOME Mutter).
+    Returns True if auto-paste succeeded, False if copied to clipboard for manual Ctrl+V.
+    """
     if _is_wayland() and shutil.which("wl-copy"):
         subprocess.run(["wl-copy"], input=text.encode("utf-8"), check=False)
         time.sleep(0.06)
+        # Note: GNOME Mutter does not support virtual-keyboard (wtype), so check returncode
+        # and try ydotool (uinput) before falling back to clipboard-only.
+        if shutil.which("ydotool"):
+            res = subprocess.run(["ydotool", "key", "29:1", "47:1", "47:0", "29:0"], check=False, stderr=subprocess.DEVNULL)
+            if res.returncode == 0:
+                return True
         if shutil.which("wtype"):
-            subprocess.run(["wtype", "-M", "ctrl", "v", "-m", "ctrl"], check=False)
-        elif shutil.which("ydotool"):
-            subprocess.run(["ydotool", "key", "29:1", "47:1", "47:0", "29:0"], check=False)
+            res = subprocess.run(["wtype", "-M", "ctrl", "v", "-m", "ctrl"], check=False, stderr=subprocess.DEVNULL)
+            if res.returncode == 0:
+                return True
+        return False
     elif shutil.which("xclip"):
         proc = subprocess.Popen(
             ["xclip", "-selection", "clipboard"],
@@ -86,84 +155,162 @@ def _paste_at_cursor(text: str) -> None:
         proc.communicate(input=text.encode("utf-8"))
         time.sleep(0.06)
         if shutil.which("xdotool"):
-            subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+v"], check=False)
+            res = subprocess.run(["xdotool", "key", "--clearmodifiers", "ctrl+v"], check=False)
+            return res.returncode == 0
+    return False
+
+
+def _ensure_gnome_shortcut() -> None:
+    """Auto-bind Ctrl+Alt+Space -> `/usr/bin/rill --toggle` on GNOME Wayland (idempotent)."""
+    if not shutil.which("gsettings"):
+        return
+    desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+    if "gnome" not in desktop:
+        return
+    schema = "org.gnome.settings-daemon.plugins.media-keys"
+    base = "/org/gnome/settings-daemon/plugins/media-keys/custom-keybindings/rill-toggle/"
+    try:
+        out = subprocess.check_output(
+            ["gsettings", "get", schema, "custom-keybindings"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+        if base not in out:
+            existing = [] if out in ("@as []", "[]") else [
+                p.strip().strip("'\"") for p in out.strip("[]").split(",") if p.strip()
+            ]
+            existing.append(base)
+            arr = "[" + ", ".join(f"'{p}'" for p in existing) + "]"
+            subprocess.run(["gsettings", "set", schema, "custom-keybindings", arr], check=False)
+            k_schema = f"{schema}.custom-keybinding:{base}"
+            subprocess.run(["gsettings", "set", k_schema, "name", "Rill Dictate"], check=False)
+            subprocess.run(["gsettings", "set", k_schema, "command", "/usr/bin/rill --toggle"], check=False)
+            subprocess.run(["gsettings", "set", k_schema, "binding", "<Control><Alt>space"], check=False)
+            print("[Rill] Registered GNOME shortcut: Ctrl+Alt+Space -> /usr/bin/rill --toggle", flush=True)
+    except Exception:
+        pass
 
 
 class AudioCapture:
-    """Records 16kHz mono 16-bit PCM audio via PulseAudio/PipeWire."""
+    """Records 16kHz mono 16-bit PCM audio via PipeWire (pw-record), PulseAudio (parec), or ALSA (arecord).
+    Uses only Python stdlib so it works on any system Python version (3.10–3.15+).
+    """
 
     def __init__(self, on_level) -> None:
         self._on_level = on_level
-        self._frames: list[np.ndarray] = []
-        self._stream: Optional[sd.InputStream] = None
+        self._chunks: list[bytes] = []
+        self._proc: Optional[subprocess.Popen] = None
+        self._reader_thread: Optional[threading.Thread] = None
         self._started_at: float = 0.0
         self._peak: float = 0.0
         self._lock = threading.Lock()
 
+    def _build_record_cmd(self) -> list[str]:
+        if shutil.which("pw-record"):
+            return ["pw-record", "--rate=16000", "--channels=1", "--format=s16", "--raw", "-"]
+        if shutil.which("parec"):
+            return ["parec", "--rate=16000", "--channels=1", "--format=s16le", "--raw"]
+        if shutil.which("arecord"):
+            return ["arecord", "-q", "-t", "raw", "-f", "S16_LE", "-r", "16000", "-c", "1"]
+        raise RuntimeError("No audio recorder found (install pipewire-utils, pulseaudio-utils, or alsa-utils)")
+
     def start(self) -> None:
         with self._lock:
-            if self._stream is not None:
+            if self._proc is not None:
                 return
-            self._frames = []
+            self._chunks = []
             self._peak = 0.0
             self._started_at = time.monotonic()
-
-            def _cb(indata, _frames, _time, _status):
-                pcm = indata.copy()
-                self._frames.append(pcm)
-                rms = float(np.sqrt(np.mean(pcm.astype(np.float32) ** 2))) / 32768.0
-                norm = min(max(rms * 6.5, 0.0), 1.0)
-                if norm > self._peak:
-                    self._peak = norm
-                GLib.idle_add(self._on_level, norm)
-
-            self._stream = sd.InputStream(
-                samplerate=16000,
-                channels=1,
-                dtype="int16",
-                blocksize=1024,
-                callback=_cb,
+            cmd = self._build_record_cmd()
+            proc = subprocess.Popen(
+                cmd,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
             )
-            self._stream.start()
+            self._proc = proc
+
+            def _reader():
+                stdout = proc.stdout
+                if stdout is None:
+                    return
+                while True:
+                    data = stdout.read(2048)
+                    if not data:
+                        break
+                    # Keep 16-bit sample alignment
+                    if len(data) % 2 == 1:
+                        data = data[:-1]
+                    if not data:
+                        continue
+                    self._chunks.append(data)
+                    samples = array.array("h")
+                    samples.frombytes(data)
+                    if samples:
+                        sq = sum(s * s for s in samples)
+                        rms = math.sqrt(sq / len(samples)) / 32768.0
+                        norm = min(max(rms * 6.5, 0.0), 1.0)
+                        if norm > self._peak:
+                            self._peak = norm
+                        GLib.idle_add(self._on_level, norm)
+
+            t = threading.Thread(target=_reader, daemon=True)
+            t.start()
+            self._reader_thread = t
 
     def stop(self) -> tuple[Optional[str], float, float]:
         with self._lock:
-            if self._stream is None:
+            proc = self._proc
+            if proc is None:
                 return None, 0.0, 0.0
-            self._stream.stop()
-            self._stream.close()
-            self._stream = None
-            duration = time.monotonic() - self._started_at
-            peak = self._peak
-            frames = self._frames
-            self._frames = []
-            GLib.idle_add(self._on_level, 0.0)
+            self._proc = None
+            thread = self._reader_thread
+            self._reader_thread = None
 
-        if not frames:
+        try:
+            proc.terminate()
+            proc.wait(timeout=1.5)
+        except Exception:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        if thread is not None:
+            thread.join(timeout=1.0)
+
+        duration = time.monotonic() - self._started_at
+        peak = self._peak
+        raw_pcm = b"".join(self._chunks)
+        self._chunks = []
+        GLib.idle_add(self._on_level, 0.0)
+
+        if not raw_pcm:
             return None, duration, peak
 
-        audio = np.concatenate(frames, axis=0)
         fd, path = tempfile.mkstemp(prefix="rill_", suffix=".wav")
         os.close(fd)
         with wave.open(path, "wb") as wf:
             wf.setnchannels(1)
             wf.setsampwidth(2)
             wf.setframerate(16000)
-            wf.writeframes(audio.tobytes())
+            wf.writeframes(raw_pcm)
         return path, duration, peak
 
 
 class ObsidianHUD(Gtk.Window):
-    """Frameless, non-focus-stealing Obsidian Dynamic Island pill for Linux."""
+    """Frameless, non-focus-stealing Obsidian Dynamic Island pill for Linux (X11 & GNOME Wayland)."""
 
     def __init__(self) -> None:
-        super().__init__(type=Gtk.WindowType.POPUP)
+        # Use TOPLEVEL on Wayland (Mutter ignores unparented POPUP windows)
+        win_type = Gtk.WindowType.TOPLEVEL if _is_wayland() else Gtk.WindowType.POPUP
+        super().__init__(type=win_type)
         self.set_decorated(False)
         self.set_app_paintable(True)
         self.set_keep_above(True)
         self.set_accept_focus(False)
+        self.set_focus_on_map(False)
         self.set_skip_taskbar_hint(True)
         self.set_skip_pager_hint(True)
+        self.set_title("Rill HUD")
 
         screen = self.get_screen()
         visual = screen.get_rgba_visual()
@@ -296,6 +443,7 @@ class RillLinuxApp:
         self.toggle_active = False
         self.alt_down = False
         self.history: list[str] = []
+        self.lifetime_words: int = 0
 
         self.selected_lang_idx = 0
         self._load_config()
@@ -304,11 +452,16 @@ class RillLinuxApp:
         self.recorder = AudioCapture(on_level=self.hud.set_level)
         self.indicator = None
         self.status_item: Optional[Gtk.MenuItem] = None
+        self.dictate_item: Optional[Gtk.MenuItem] = None
+        self.milestone_item: Optional[Gtk.MenuItem] = None
         self.history_menu: Optional[Gtk.Menu] = None
 
         self._setup_tray()
         self._launch_backend()
+        self._start_control_server()
+        _ensure_gnome_shortcut()
         self._start_hotkeys()
+        signal.signal(signal.SIGUSR1, lambda _s, _f: GLib.idle_add(self._toggle_dictation))
         GLib.timeout_add(1000, self._poll_health)
 
     def _load_config(self) -> None:
@@ -318,13 +471,22 @@ class RillLinuxApp:
             if 0 <= idx < len(LANGUAGE_OPTIONS):
                 self.selected_lang_idx = idx
             self.history = list(cfg.get("history", []))[:25]
+            saved_words = int(cfg.get("lifetime_words", 0))
+            hist_words = sum(len(t.split()) for t in self.history)
+            self.lifetime_words = max(saved_words, hist_words)
         except Exception:
             pass
 
     def _save_config(self) -> None:
         try:
             CONFIG_FILE.write_text(
-                json.dumps({"lang_idx": self.selected_lang_idx, "history": self.history[:25]}),
+                json.dumps(
+                    {
+                        "lang_idx": self.selected_lang_idx,
+                        "history": self.history[:25],
+                        "lifetime_words": self.lifetime_words,
+                    }
+                ),
                 encoding="utf-8",
             )
             os.chmod(CONFIG_FILE, 0o600)
@@ -348,6 +510,14 @@ class RillLinuxApp:
         self.status_item = Gtk.MenuItem(label="Rill · Starting Local AI...")
         self.status_item.set_sensitive(False)
         menu.append(self.status_item)
+
+        self.milestone_item = Gtk.MenuItem(label=self._milestone_label())
+        self.milestone_item.set_sensitive(False)
+        menu.append(self.milestone_item)
+
+        self.dictate_item = Gtk.MenuItem(label="Start Dictation")
+        self.dictate_item.connect("activate", lambda _w: self._toggle_dictation())
+        menu.append(self.dictate_item)
         menu.append(Gtk.SeparatorMenuItem())
 
         # Language submenu
@@ -384,7 +554,17 @@ class RillLinuxApp:
         menu.show_all()
         self.indicator.set_menu(menu)
 
+    def _milestone_label(self) -> str:
+        return f"All-Time: {self.lifetime_words:,} words · {_milestone_badge(self.lifetime_words)}"
+
+    def _clear_history(self, _item) -> None:
+        self.history = []
+        self._save_config()
+        self._rebuild_history_menu()
+
     def _rebuild_history_menu(self) -> None:
+        if self.milestone_item is not None:
+            self.milestone_item.set_label(self._milestone_label())
         if self.history_menu is None:
             return
         for child in self.history_menu.get_children():
@@ -399,22 +579,29 @@ class RillLinuxApp:
                 mi = Gtk.MenuItem(label=preview.replace("\n", " "))
                 mi.connect("activate", lambda _w, t=text: _paste_at_cursor(t))
                 self.history_menu.append(mi)
+            self.history_menu.append(Gtk.SeparatorMenuItem())
+            clear_item = Gtk.MenuItem(label="Clear Recent Dictations")
+            clear_item.connect("activate", self._clear_history)
+            self.history_menu.append(clear_item)
         self.history_menu.show_all()
 
     def _launch_backend(self) -> None:
-        backend_dir = Path(__file__).resolve().parent.parent / "backend"
+        backend_python = os.environ.get("RILL_BACKEND_PYTHON") or sys.executable
+        backend_dir = Path(os.environ.get("RILL_BACKEND_DIR") or (Path(__file__).resolve().parent.parent / "backend"))
         server_py = backend_dir / "server.py"
         env = os.environ.copy()
+        env.pop("PYTHONPATH", None)
         env["RILL_HOST"] = "127.0.0.1"
         env["RILL_PORT"] = str(self.port)
         env["RILL_AUTH_TOKEN"] = self.token
         env["RILL_TINYASR_PACK"] = LANGUAGE_OPTIONS[self.selected_lang_idx][1]
+        env["RILL_LLM_TIER"] = "standard"
         env["PYTHONUNBUFFERED"] = "1"
 
         fd = os.open(str(LOG_FILE), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
         log_fh = os.fdopen(fd, "ab")
         self.backend_proc = subprocess.Popen(
-            [sys.executable, str(server_py)],
+            [backend_python, str(server_py)],
             cwd=str(backend_dir),
             env=env,
             stdout=log_fh,
@@ -465,7 +652,47 @@ class RillLinuxApp:
 
         threading.Thread(target=_switch, daemon=True).start()
 
+    def _start_control_server(self) -> None:
+        """Listen on a private 0600 Unix socket so `rill --toggle` works natively on Wayland."""
+        try:
+            if CONTROL_SOCK.exists():
+                CONTROL_SOCK.unlink()
+        except OSError:
+            pass
+
+        def _serve():
+            try:
+                srv = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+                srv.bind(str(CONTROL_SOCK))
+                os.chmod(CONTROL_SOCK, 0o600)
+                srv.listen(4)
+                while True:
+                    conn, _ = srv.accept()
+                    with conn:
+                        data = conn.recv(64).decode("utf-8", errors="ignore").strip()
+                        if data == "toggle":
+                            GLib.idle_add(self._toggle_dictation)
+                        elif data == "cancel":
+                            GLib.idle_add(self._cancel_dictation)
+            except OSError:
+                pass
+
+        threading.Thread(target=_serve, daemon=True).start()
+
+    def _toggle_dictation(self) -> None:
+        if self.recording:
+            self.toggle_active = False
+            self.holding_right_alt = False
+            self._finish_dictation()
+        else:
+            self.toggle_active = True
+            self._begin_dictation()
+
     def _start_hotkeys(self) -> None:
+        if keyboard is None:
+            print("[Rill] Global hotkey listener unavailable (pynput not loaded).", flush=True)
+            return
+
         def on_press(key):
             if key == keyboard.Key.alt_r and not self.holding_right_alt and not self.toggle_active:
                 self.holding_right_alt = True
@@ -498,13 +725,18 @@ class RillLinuxApp:
             self.hud.show_phase("error", "Local AI is still loading...", auto_hide_ms=2000)
             return
         self.recording = True
+        if self.dictate_item:
+            self.dictate_item.set_label("Stop Dictation")
         self.recorder.start()
+        _play_cue("stark_start.wav")
         self.hud.show_phase("recording", "Listening")
 
     def _cancel_dictation(self) -> None:
         if not self.recording:
             return
         self.recording = False
+        if self.dictate_item:
+            self.dictate_item.set_label("Start Dictation")
         wav_path, _, _ = self.recorder.stop()
         if wav_path and os.path.exists(wav_path):
             os.unlink(wav_path)
@@ -514,6 +746,8 @@ class RillLinuxApp:
         if not self.recording:
             return
         self.recording = False
+        if self.dictate_item:
+            self.dictate_item.set_label("Start Dictation")
         wav_path, duration, peak = self.recorder.stop()
         if not wav_path or duration < 0.35 or peak < 0.015:
             if wav_path and os.path.exists(wav_path):
@@ -521,6 +755,7 @@ class RillLinuxApp:
             self.hud.show_phase("error", "Not enough voice input", auto_hide_ms=1800)
             return
 
+        _play_cue("stark_stop.wav")
         self.hud.show_phase("processing", "Cleaning...")
         style = LANGUAGE_OPTIONS[self.selected_lang_idx][2]
         threading.Thread(target=self._transcribe_worker, args=(wav_path, style), daemon=True).start()
@@ -550,12 +785,16 @@ class RillLinuxApp:
                 GLib.idle_add(self.hud.show_phase, "error", "Not enough voice input", 1800)
                 return
 
+            self.lifetime_words += len(text.split())
             self.history.insert(0, text)
             self.history = self.history[:25]
             self._save_config()
             GLib.idle_add(self._rebuild_history_menu)
-            _paste_at_cursor(text)
-            GLib.idle_add(self.hud.show_phase, "pasted", "Pasted", 1200)
+            pasted = _paste_at_cursor(text)
+            if pasted:
+                GLib.idle_add(self.hud.show_phase, "pasted", "Pasted", 1200)
+            else:
+                GLib.idle_add(self.hud.show_phase, "pasted", "Copied · Ctrl+V", 1800)
         except Exception:
             GLib.idle_add(self.hud.show_phase, "error", "Could not transcribe — try again", 2000)
         finally:
@@ -568,6 +807,11 @@ class RillLinuxApp:
     def _on_quit(self, _item) -> None:
         if self.backend_proc and self.backend_proc.poll() is None:
             self.backend_proc.terminate()
+        try:
+            if CONTROL_SOCK.exists():
+                CONTROL_SOCK.unlink()
+        except OSError:
+            pass
         Gtk.main_quit()
 
     def run(self) -> None:
@@ -575,4 +819,12 @@ class RillLinuxApp:
 
 
 if __name__ == "__main__":
+    if "--toggle" in sys.argv:
+        if _send_control_command("toggle"):
+            sys.exit(0)
+        print("[Rill] Rill is not running yet. Launch `rill` first.", file=sys.stderr)
+        sys.exit(1)
+    if "--cancel" in sys.argv:
+        _send_control_command("cancel")
+        sys.exit(0)
     RillLinuxApp().run()
