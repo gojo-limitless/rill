@@ -1,4 +1,4 @@
-name: Build Ubuntu DEB Package
+name: Build Linux Packages (Ubuntu DEB & Fedora RPM)
 
 on:
   push:
@@ -7,9 +7,9 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: "Package version (e.g. 0.7.0)"
+        description: "Package version (e.g. 0.8.3)"
         required: false
-        default: "0.7.0"
+        default: "0.8.3"
 
 permissions:
   contents: write
@@ -27,7 +27,7 @@ jobs:
           if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
             echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
           else
-            echo "version=${{ github.event.inputs.version || '0.7.0' }}" >> "$GITHUB_OUTPUT"
+            echo "version=${{ github.event.inputs.version || '0.8.3' }}" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Build .deb package for Ubuntu 20.04+
@@ -49,3 +49,41 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           gh release upload "${GITHUB_REF_NAME}" dist/*.deb dist/SHA256SUMS-linux.txt --clobber
+
+  build-fedora-rpm:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install rpmbuild
+        run: sudo apt-get update && sudo apt-get install -y rpm
+
+      - name: Determine package version
+        id: ver
+        run: |
+          if [[ "${GITHUB_REF}" == refs/tags/v* ]]; then
+            echo "version=${GITHUB_REF#refs/tags/v}" >> "$GITHUB_OUTPUT"
+          else
+            echo "version=${{ github.event.inputs.version || '0.8.3' }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build .rpm package for Fedora 39+
+        run: |
+          chmod +x linux/build_rpm.sh
+          ./linux/build_rpm.sh "${{ steps.ver.outputs.version }}" 1
+
+      - name: Upload .rpm artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: rill-fedora-rpm
+          path: |
+            dist/*.rpm
+            dist/SHA256SUMS-fedora.txt
+
+      - name: Attach .rpm to GitHub Release (on tag push)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload "${GITHUB_REF_NAME}" dist/*.rpm dist/SHA256SUMS-fedora.txt --clobber

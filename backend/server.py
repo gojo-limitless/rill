@@ -1,5 +1,6 @@
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import asynccontextmanager
 import difflib
 import gc
 import hmac
@@ -186,12 +187,27 @@ class EngineState:
         self.llm_model_id: str = ALLOWED_LLM_TIERS[DEFAULT_LLM_TIER]["mlx_repo"]
         self.llm_model = None
         self.llm_tokenizer = None
+        self.llm_switch_seq: int = 0
         # Single dedicated thread so all MLX Metal/CPU streams stay on one thread
         self.mlx_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-worker")
 
 
 state = EngineState()
-app = FastAPI(title="Rill Local MLX Engine", docs_url=None, redoc_url=None, openapi_url=None)
+
+
+@asynccontextmanager
+async def _lifespan(_app: FastAPI):
+    state.mlx_executor.submit(_load_models)
+    yield
+
+
+app = FastAPI(
+    title="Rill Local MLX Engine",
+    docs_url=None,
+    redoc_url=None,
+    openapi_url=None,
+    lifespan=_lifespan,
+)
 
 ALLOWED_HOSTS = {
     f"127.0.0.1:{PORT}",
@@ -348,8 +364,33 @@ def _load_tinyasr_pack(pack: str):
     return Model(pack, threads=4)
 
 
+def _cleanup_stale_hf_locks(max_age_s: float = 300.0) -> int:
+    """Remove orphaned Hugging Face .lock files older than max_age_s so cache cleans never deadlock."""
+    locks_dir = _hf_cache_dir() / ".locks"
+    if not locks_dir.is_dir():
+        return 0
+    removed = 0
+    cutoff = time.time() - max_age_s
+    for dirpath, _dirnames, filenames in os.walk(locks_dir):
+        for fname in filenames:
+            if not fname.endswith(".lock"):
+                continue
+            fpath = os.path.join(dirpath, fname)
+            try:
+                if os.path.getmtime(fpath) < cutoff:
+                    os.unlink(fpath)
+                    removed += 1
+            except OSError:
+                pass
+    return removed
+
+
 def _load_models() -> None:
     try:
+        removed_locks = _cleanup_stale_hf_locks()
+        if removed_locks:
+            print(f"[Rill] Cleaned {removed_locks} stale cache lock(s)", flush=True)
+
         state.stage = "Loading voice model..."
         state.stt_model = _load_tinyasr_pack(state.stt_pack)
 
@@ -373,8 +414,11 @@ def _load_models() -> None:
         print(f"[Rill] Model loading error: {exc}", flush=True)
 
 
-def _switch_llm_tier(tier: str, delete_enhanced_after: bool = False) -> None:
+def _switch_llm_tier(tier: str, delete_enhanced_after: bool = False, expected_seq: Optional[int] = None) -> None:
     try:
+        if expected_seq is not None and expected_seq != state.llm_switch_seq:
+            return
+        _cleanup_stale_hf_locks()
         state.status = "loading"
         state.error = None
         if delete_enhanced_after:
@@ -389,6 +433,9 @@ def _switch_llm_tier(tier: str, delete_enhanced_after: bool = False) -> None:
         _load_llm_tier(tier)
         if delete_enhanced_after:
             _delete_tier_cache_files("enhanced")
+
+        if expected_seq is not None and expected_seq != state.llm_switch_seq:
+            return
 
         state.stage = "Almost ready..."
         _run_llm(BASE_CLEANUP_PROMPT, "<transcript>hello world</transcript>", max_tokens=24)
@@ -704,11 +751,6 @@ def _edit_selected_text(selected_text: str, instruction: str, vocabulary: Option
     return edited if edited else clipped_selected
 
 
-@app.on_event("startup")
-def startup_event() -> None:
-    state.mlx_executor.submit(_load_models)
-
-
 def _transcribe_audio(audio_path: str) -> str:
     lang_hint = ALLOWED_TINYASR_PACKS.get(state.stt_pack)
     if hasattr(state.stt_model, "transcribe"):
@@ -861,12 +903,14 @@ def switch_llm(req: SwitchLLMRequest) -> dict:
         return {"status": "ready", "tier": tier}
 
     downloaded, _ = _get_llm_tier_cache_info(tier)
+    state.llm_switch_seq += 1
+    seq = state.llm_switch_seq
     state.status = "loading"
     if tier == "enhanced":
         state.stage = "Loading Enhanced AI (Gemma 4)..." if downloaded else "Downloading Gemma 4 add-on (~3 GB)..."
     else:
         state.stage = "Switching to Standard AI..."
-    state.mlx_executor.submit(_switch_llm_tier, tier, False)
+    state.mlx_executor.submit(_switch_llm_tier, tier, False, seq)
     return {"status": "loading", "tier": tier}
 
 
@@ -877,9 +921,11 @@ def delete_llm_addon(req: DeleteLLMAddonRequest) -> dict:
 
     # If Gemma 4 is currently active, switch back to Standard first, then remove files
     if state.llm_tier == "enhanced":
+        state.llm_switch_seq += 1
+        seq = state.llm_switch_seq
         state.status = "loading"
         state.stage = "Removing Gemma 4 & switching to Standard..."
-        state.mlx_executor.submit(_switch_llm_tier, "standard", True)
+        state.mlx_executor.submit(_switch_llm_tier, "standard", True, seq)
         return {"status": "loading", "tier": "standard", "deleting": "enhanced"}
 
     freed_mb = _delete_tier_cache_files("enhanced")

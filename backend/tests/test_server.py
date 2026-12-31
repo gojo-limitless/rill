@@ -1031,7 +1031,7 @@ class TestLLMAddonEndpoints(ServerTestBase):
         body = resp.json()
         self.assertEqual(body["status"], "loading")
         self.assertEqual(body["tier"], "enhanced")
-        mock_submit.assert_called_once_with(server._switch_llm_tier, "enhanced", False)
+        mock_submit.assert_called_once_with(server._switch_llm_tier, "enhanced", False, server.state.llm_switch_seq)
 
     def test_delete_llm_addon_rejects_standard_tier(self) -> None:
         resp = self.client.post("/delete_llm_addon", json_body={"tier": "standard"})
@@ -1059,7 +1059,7 @@ class TestLLMAddonEndpoints(ServerTestBase):
         body = resp.json()
         self.assertEqual(body["status"], "loading")
         self.assertEqual(body["tier"], "standard")
-        mock_submit.assert_called_once_with(server._switch_llm_tier, "standard", True)
+        mock_submit.assert_called_once_with(server._switch_llm_tier, "standard", True, server.state.llm_switch_seq)
 
     def test_delete_tier_cache_files_removes_only_enhanced_cache(self) -> None:
         import tempfile
@@ -1156,6 +1156,34 @@ class TestProfessionalPolishMode(ServerTestBase):
         prompt = captured[0]
         self.assertIn("9. Smart list formatting:", prompt)
         self.assertLess(prompt.index("9. Smart list formatting:"), prompt.index("Examples:"))
+
+    def test_cleanup_stale_hf_locks_removes_only_stale_locks(self) -> None:
+        import os
+        import tempfile
+        import time
+
+        with tempfile.TemporaryDirectory() as td:
+            fake_cache = Path(td)
+            locks_dir = fake_cache / ".locks" / "models--demo"
+            locks_dir.mkdir(parents=True)
+            stale_lock = locks_dir / "old.lock"
+            fresh_lock = locks_dir / "new.lock"
+            stale_lock.write_text("", encoding="utf-8")
+            fresh_lock.write_text("", encoding="utf-8")
+            old_ts = time.time() - 600
+            os.utime(stale_lock, (old_ts, old_ts))
+
+            with mock.patch.object(server, "_hf_cache_dir", return_value=fake_cache):
+                removed = server._cleanup_stale_hf_locks(max_age_s=300.0)
+
+            self.assertEqual(removed, 1)
+            self.assertFalse(stale_lock.exists())
+            self.assertTrue(fresh_lock.exists())
+
+    def test_switch_llm_tier_skips_superseded_sequence(self) -> None:
+        server.state.llm_switch_seq = 5
+        with mock.patch.object(server, "_load_llm_tier", side_effect=AssertionError("Superseded switch should not load")):
+            server._switch_llm_tier("enhanced", False, expected_seq=4)
 
 
 
