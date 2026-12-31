@@ -40,7 +40,7 @@ Most voice dictation apps either charge **$12–$19/month** and upload your voic
 | **Smart Cleanup & Self-Correction** | ✅ Qwen 2.5 + **Optional Gemma 4** | ✅ Cloud cleanup | ✅ Meeting summaries | ✅ Cloud / Paid tier | ❌ Usually raw transcript |
 | **Indian Languages + Hinglish** | ✅ **13 Indian langs** (~30 MB packs) | ✅ Strong (cloud) | ❌ English-focused | ⚠️ Limited | ⚠️ Large multilingual models |
 | **macOS + Linux (Ubuntu `.deb` & Fedora `.rpm`)** | ✅ **All three (`.dmg`, `.deb`, `.rpm`)** | ⚠️ macOS / Windows | ❌ macOS / iOS only | ❌ macOS / Windows / iOS | ⚠️ Mostly CLI or single-OS |
-| **Security & Transparency** | ✅ Open source, `SECURITY.md`, CodeQL, 66 security tests, password-field exclusion, SHA-256 releases | ❌ Closed source | ❌ Closed source | ❌ Closed source | ⚠️ Rarely security-hardened |
+| **Security & Transparency** | ✅ Open source, `SECURITY.md`, `PRIVACY.md`, CodeQL, `pip-audit`, 77 security tests, Sigstore provenance, CycloneDX SBOM, SHA-256 releases | ❌ Closed source | ❌ Closed source | ❌ Closed source | ⚠️ Rarely security-hardened |
 
 ---
 
@@ -198,10 +198,10 @@ rill/
 
 ## Security & Privacy
 
-- **100% On-Device**: Zero audio or text is ever sent to cloud APIs.
-- **Hardened Local Engine**: Ephemeral localhost port, per-session 256-bit Bearer token, DNS-rebinding & CSRF protection, password-field exclusion, and private `0600` logs (`~/Library/Logs/Rill/backend.log`).
-- **Continuous Audits**: Automated **CodeQL**, **Ruff security linting**, **Dependabot**, and **66 unit/security regression tests** run in GitHub Actions.
-- **Verifiable Releases**: Every `.dmg` and `.deb` release ships with `SHA256SUMS.txt` / `SHA256SUMS-linux.txt` (`shasum -a 256 -c SHA256SUMS.txt`). See [SECURITY.md](SECURITY.md) for responsible disclosure.
+- **100% On-Device**: Zero audio or text is ever sent to cloud APIs. See [PRIVACY.md](PRIVACY.md) for our permission audit map and 1-line `lsof` / `ss` commands to verify zero external network activity yourself.
+- **Hardened Local Engine**: Ephemeral localhost port, per-session 256-bit Bearer token, DNS-rebinding & CSRF protection, parent-PID watchdog, password-field exclusion, and private `0600` logs.
+- **Continuous Audits**: Automated **CodeQL**, **Ruff security linting**, **Dependabot**, **`pip-audit` CVE scanning** against `backend/uv.lock`, and **77 unit & security regression tests** run in GitHub Actions on every push.
+- **Verifiable Releases & Supply Chain**: Every release ships with **SHA-256 checksums** (`SHA256SUMS*.txt`), a **CycloneDX 1.5 SBOM** (`rill-sbom.cdx.json`), and **Sigstore build provenance** (`gh attestation verify`). See [SECURITY.md](SECURITY.md) for our threat model and responsible disclosure policy.
 
 ---
 

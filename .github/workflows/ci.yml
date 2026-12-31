@@ -36,8 +36,12 @@ jobs:
 
       - name: Run Ruff security & lint checks
         run: |
-          ruff check --select S,E,F --ignore E501,S104,S108,S110,S311,S603,S607 backend/server.py
+          ruff check --select S,E,F --ignore E501,S104,S108,S110,S311,S603,S607 backend/server.py scripts/generate_sbom.py
 
-      - name: Audit Python dependencies (pip-audit)
+      - name: Generate CycloneDX SBOM & audit locked dependencies (pip-audit)
         run: |
-          pip-audit --desc on || true
+          python scripts/generate_sbom.py \
+            --version "ci" \
+            --output /tmp/rill-sbom.cdx.json \
+            --requirements-out /tmp/rill-locked-requirements.txt
+          pip-audit -r /tmp/rill-locked-requirements.txt --no-deps --disable-pip --desc on
