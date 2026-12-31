@@ -1,6 +1,6 @@
 [project]
 name = "rill-backend"
-version = "0.7.0"
+version = "0.8.3"
 description = "Rill local speech-to-text (Telegram TinyASR) and context-aware cleanup (Qwen2.5 1.5B) engine"
 requires-python = ">=3.12"
 dependencies = [

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")" && pwd)"
-VERSION="${1:-0.4.0}"
+VERSION="${1:-0.8.3}"
 DMG_NAME="Rill-${VERSION}-AppleSilicon.dmg"
 DMG_OUT="$ROOT_DIR/dist/$DMG_NAME"
 CHECKSUM_OUT="$ROOT_DIR/dist/SHA256SUMS.txt"

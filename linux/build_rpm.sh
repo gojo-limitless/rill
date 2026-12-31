@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.8.2}"
+VERSION="${1:-0.8.3}"
 RELEASE="${2:-1}"
 OUT_DIR="$ROOT_DIR/dist"
 TOPDIR="$(mktemp -d "/tmp/rill-rpm.XXXXXX")"
