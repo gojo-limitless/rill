@@ -77,7 +77,7 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 ### macOS (14+ · Apple Silicon)
 
-1. Download **`Rill-0.8.1-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`Rill-0.8.2-AppleSilicon.dmg`** (and optional `SHA256SUMS.txt`) from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Open the `.dmg` and drag **Rill** into **Applications**.
 3. Open **Rill** from Applications.
    > **macOS "Cannot Verify" Warning (Normal for Unsigned Open-Source Apps):**
@@ -93,10 +93,10 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 ### Linux (Ubuntu 20.04 LTS / 22.04 LTS / 24.04 LTS+)
 
-1. Download **`rill_0.8.1_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`rill_0.8.2_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. Install with one command (automatically pulls GTK3, PortAudio, `xclip`, and `xdotool`):
    ```bash
-   sudo apt install ./rill_0.8.1_amd64.deb
+   sudo apt install ./rill_0.8.2_amd64.deb
    ```
    *(On Wayland — Ubuntu 22.04/24.04 default — also install `sudo apt install wl-clipboard wtype` for native Wayland pasting.)*
 3. Launch **Rill** from your Ubuntu App Launcher (or run `rill`). On first run, Rill automatically sets up its isolated Python 3.12 runtime and downloads Telegram TinyASR (~30 MB) + Qwen 2.5 1.5B GGUF (~1 GB).
