@@ -348,8 +348,8 @@ def _release_llm_memory() -> None:
             pass
 
 
-def _delete_tier_cache_files(tier: str) -> int:
-    if tier != "enhanced":
+def _delete_tier_cache_files(tier: str, allow_standard: bool = False) -> int:
+    if tier != "enhanced" and not allow_standard:
         raise ValueError("Only optional add-on models can be deleted")
     downloaded, size_mb = _get_llm_tier_cache_info(tier)
     cache_path = _tier_cache_path(tier)
@@ -414,14 +414,22 @@ def _load_models() -> None:
         print(f"[Rill] Model loading error: {exc}", flush=True)
 
 
-def _switch_llm_tier(tier: str, delete_enhanced_after: bool = False, expected_seq: Optional[int] = None) -> None:
+def _switch_llm_tier(
+    tier: str,
+    delete_enhanced_after: bool = False,
+    expected_seq: Optional[int] = None,
+    force_redownload: bool = False,
+) -> None:
     try:
         if expected_seq is not None and expected_seq != state.llm_switch_seq:
             return
-        _cleanup_stale_hf_locks()
+        _cleanup_stale_hf_locks(max_age_s=0.0 if force_redownload else 300.0)
         state.status = "loading"
         state.error = None
-        if delete_enhanced_after:
+        if force_redownload:
+            tier_label = ALLOWED_LLM_TIERS[tier]["label"]
+            state.stage = f"Redownloading {tier_label}..."
+        elif delete_enhanced_after:
             state.stage = "Removing Gemma 4 & switching to Standard..."
         elif tier == "enhanced":
             downloaded, _ = _get_llm_tier_cache_info("enhanced")
@@ -430,6 +438,8 @@ def _switch_llm_tier(tier: str, delete_enhanced_after: bool = False, expected_se
             state.stage = "Switching to Standard AI..."
 
         _release_llm_memory()
+        if force_redownload:
+            _delete_tier_cache_files(tier, allow_standard=True)
         _load_llm_tier(tier)
         if delete_enhanced_after:
             _delete_tier_cache_files("enhanced")
@@ -912,6 +922,18 @@ def switch_llm(req: SwitchLLMRequest) -> dict:
         state.stage = "Switching to Standard AI..."
     state.mlx_executor.submit(_switch_llm_tier, tier, False, seq)
     return {"status": "loading", "tier": tier}
+
+
+@app.post("/redownload_llm")
+def redownload_llm(req: SwitchLLMRequest) -> dict:
+    tier = req.tier if req.tier in ALLOWED_LLM_TIERS else "standard"
+    state.llm_switch_seq += 1
+    seq = state.llm_switch_seq
+    tier_label = ALLOWED_LLM_TIERS[tier]["label"]
+    state.status = "loading"
+    state.stage = f"Redownloading {tier_label}..."
+    state.mlx_executor.submit(_switch_llm_tier, tier, False, seq, True)
+    return {"status": "loading", "tier": tier, "redownloading": True}
 
 
 @app.post("/delete_llm_addon")

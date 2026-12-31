@@ -365,6 +365,21 @@ final class BackendManager {
         }
     }
 
+    func redownloadWritingEngine(_ tier: WritingEngineTier) {
+        self.initialLLMTier = tier.rawValue
+        let stage = tier == .enhanced ? "Redownloading Enhanced AI (Gemma 4)..." : "Redownloading Standard AI..."
+        DispatchQueue.main.async {
+            self.onStatusChange?(.loading(stage))
+        }
+        Task {
+            var request = authenticatedRequest(url: baseURL.appendingPathComponent("redownload_llm"), method: "POST")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["tier": tier.rawValue])
+            _ = try? await session.data(for: request)
+            startPolling()
+        }
+    }
+
     func deleteEnhancedAddon() {
         self.initialLLMTier = WritingEngineTier.standard.rawValue
         DispatchQueue.main.async {

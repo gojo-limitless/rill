@@ -15,6 +15,7 @@ struct RillLauncher {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private let state = AppState()
+    private let dashboardModel = DashboardModel()
     private let snippetsDraft = SnippetsDraft()
     private let logModel = LogViewerModel()
     private let onboardingModel = OnboardingModel()
@@ -25,8 +26,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var statusItem: NSStatusItem!
     private var popover: NSPopover!
-    private var dictionaryWindow: NSWindow?
-    private var logsWindow: NSWindow?
+    private var dashboardWindow: NSWindow?
     private var onboardingWindow: NSWindow?
     private var hideOverlayWorkItem: DispatchWorkItem?
     private var permissionPollTimer: Timer?
@@ -118,26 +118,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 onSelectLanguage: { [weak self] lang in
                     self?.backend.switchTinyASRPack(lang.tinyASRPack)
                 },
-                onSelectWritingEngine: { [weak self] tier in
-                    self?.backend.switchWritingEngine(tier)
-                },
-                onDeleteEnhancedAddon: { [weak self] in
-                    self?.handleDeleteEnhancedAddon()
-                },
                 onRefreshPermissions: { [weak self] in
                     self?.refreshPermissions(promptAccessibility: false)
                 },
                 onResetAccessibility: { [weak self] in
                     self?.handleResetAccessibility()
                 },
-                onOpenDictionary: { [weak self] in
-                    self?.openDictionaryWindow()
-                },
-                onOpenOnboarding: { [weak self] in
-                    self?.openOnboardingWindow(resetStep: true)
-                },
-                onOpenLogs: { [weak self] in
-                    self?.openLogsWindow()
+                onOpenDashboard: { [weak self] in
+                    self?.openDashboardWindow()
                 },
                 onQuit: {
                     NSApp.terminate(nil)
@@ -151,41 +139,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         popover.contentViewController = hosting
     }
 
-    private func openDictionaryWindow() {
-        popover.performClose(nil)
-        if let win = dictionaryWindow {
-            win.makeKeyAndOrderFront(nil)
-            NSApp.activate(ignoringOtherApps: true)
-            return
-        }
-        let hosting = NSHostingController(rootView: SnippetsAndVocabView(state: state, draft: snippetsDraft))
-        let win = NSWindow(contentViewController: hosting)
-        win.title = "Rill — Dictionary & Snippets"
-        win.styleMask = [.titled, .closable]
-        win.center()
-        win.isReleasedWhenClosed = false
-        win.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
-        self.dictionaryWindow = win
-    }
-
-    private func openLogsWindow() {
+    private func openDashboardWindow() {
         popover.performClose(nil)
         logModel.refresh()
-        if let win = logsWindow {
+        if let win = dashboardWindow {
             win.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             return
         }
-        let hosting = NSHostingController(rootView: LogsView(state: state, model: logModel))
+        let view = DashboardView(
+            state: state,
+            model: dashboardModel,
+            snippetsDraft: snippetsDraft,
+            logModel: logModel,
+            onSelectWritingEngine: { [weak self] tier in
+                self?.backend.switchWritingEngine(tier)
+            },
+            onRedownloadWritingEngine: { [weak self] tier in
+                self?.backend.redownloadWritingEngine(tier)
+            },
+            onDeleteEnhancedAddon: { [weak self] in
+                self?.handleDeleteEnhancedAddon()
+            },
+            onResetAccessibility: { [weak self] in
+                self?.handleResetAccessibility()
+            },
+            onOpenOnboarding: { [weak self] in
+                self?.openOnboardingWindow(resetStep: true)
+            }
+        )
+        let hosting = NSHostingController(rootView: view)
         let win = NSWindow(contentViewController: hosting)
-        win.title = "Rill — Logs"
-        win.styleMask = [.titled, .closable, .resizable]
+        win.title = "Rill — Dashboard & Settings"
+        win.styleMask = [.titled, .closable, .miniaturizable]
         win.center()
         win.isReleasedWhenClosed = false
         win.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
-        self.logsWindow = win
+        self.dashboardWindow = win
     }
 
     private func openOnboardingWindow(resetStep: Bool) {

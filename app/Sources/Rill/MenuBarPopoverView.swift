@@ -4,13 +4,9 @@ import SwiftUI
 struct MenuBarPopoverView: View {
     @ObservedObject var state: AppState
     let onSelectLanguage: (LanguageStyle) -> Void
-    let onSelectWritingEngine: (WritingEngineTier) -> Void
-    let onDeleteEnhancedAddon: () -> Void
     let onRefreshPermissions: () -> Void
     let onResetAccessibility: () -> Void
-    let onOpenDictionary: () -> Void
-    let onOpenOnboarding: () -> Void
-    let onOpenLogs: () -> Void
+    let onOpenDashboard: () -> Void
     let onQuit: () -> Void
 
     var body: some View {
@@ -103,116 +99,46 @@ struct MenuBarPopoverView: View {
                 .controlSize(.small)
             }
 
-            // Writing AI Add-on row
-            HStack(spacing: 6) {
-                Text("Writing AI")
-                    .font(.caption)
-                    .foregroundColor(.secondary)
-                Spacer()
-                Picker(
-                    "Writing AI",
-                    selection: Binding(
-                        get: { state.writingEngine },
-                        set: { newTier in
-                            state.writingEngine = newTier
-                            onSelectWritingEngine(newTier)
-                        }
-                    )
-                ) {
-                    Text("Standard (Light)").tag(WritingEngineTier.standard)
-                    Text(state.enhancedDownloaded ? "Enhanced (Gemma 4)" : "Enhanced (Gemma 4 · Add-on)")
-                        .tag(WritingEngineTier.enhanced)
-                }
-                .pickerStyle(.menu)
-                .labelsHidden()
-                .controlSize(.small)
-
-                if state.enhancedDownloaded {
-                    Button(action: onDeleteEnhancedAddon) {
-                        Image(systemName: "trash")
-                            .font(.system(size: 11))
-                            .foregroundColor(.secondary)
-                    }
-                    .buttonStyle(.plain)
-                    .help(deleteAddonTooltip)
-                }
-            }
-
-            // Smart Toggles
-            VStack(alignment: .leading, spacing: 7) {
-                Toggle("Speak-to-edit highlighted text", isOn: $state.speakToEditEnabled)
-                    .font(.caption)
-                Toggle("Keep dictated text in clipboard", isOn: $state.keepInClipboard)
-                    .font(.caption)
-                Toggle(
-                    "Launch at login",
-                    isOn: Binding(
-                        get: { state.launchAtLogin },
-                        set: { state.setLaunchAtLogin($0) }
-                    )
-                )
-                .font(.caption)
-            }
-
-            // Lifetime Words & Milestone Card
+            // Compact Lifetime Milestone Strip (clicking opens Dashboard)
             let milestone = state.milestoneInfo
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(alignment: .firstTextBaseline) {
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 10.5))
-                        .foregroundColor(.green)
-                    Text("\(state.lifetimeWordsDictated.formatted()) words")
-                        .font(.caption.weight(.semibold).monospacedDigit())
-                    Text("all-time")
-                        .font(.system(size: 10))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                    Text(milestone.badge)
-                        .font(.system(size: 9.5, weight: .semibold))
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Color.green.opacity(0.14)))
-                        .foregroundColor(.green)
-                }
-                GeometryReader { geo in
-                    ZStack(alignment: .leading) {
-                        Capsule()
-                            .fill(Color.secondary.opacity(0.16))
-                            .frame(height: 3.5)
-                        Capsule()
-                            .fill(Color.green.opacity(0.85))
-                            .frame(width: max(4, geo.size.width * milestone.progress), height: 3.5)
+            Button(action: onOpenDashboard) {
+                VStack(alignment: .leading, spacing: 5) {
+                    HStack(alignment: .firstTextBaseline) {
+                        Image(systemName: "trophy.fill")
+                            .font(.system(size: 10.5))
+                            .foregroundColor(.green)
+                        Text("\(state.lifetimeWordsDictated.formatted()) words")
+                            .font(.caption.weight(.semibold).monospacedDigit())
+                        Text("all-time")
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text(milestone.badge)
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule().fill(Color.green.opacity(0.14)))
+                            .foregroundColor(.green)
                     }
-                }
-                .frame(height: 3.5)
-            }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 7)
-            .background(Color.secondary.opacity(0.08))
-            .cornerRadius(7)
-            .help("\(max(0, milestone.nextTarget - state.lifetimeWordsDictated).formatted()) words to \(milestone.nextTarget.formatted()) milestone")
-
-            // Dictionary & Snippets row
-            Button(action: onOpenDictionary) {
-                HStack {
-                    Image(systemName: "text.book.closed")
-                        .foregroundColor(.accentColor)
-                    Text("Dictionary & Voice Snippets")
-                        .font(.caption.weight(.medium))
-                    Spacer()
-                    Text("\(state.vocabulary.count) · \(state.snippets.count)")
-                        .font(.caption2.monospaced())
-                        .foregroundColor(.secondary)
-                    Image(systemName: "chevron.right")
-                        .font(.caption2)
-                        .foregroundColor(.secondary)
+                    GeometryReader { geo in
+                        ZStack(alignment: .leading) {
+                            Capsule()
+                                .fill(Color.secondary.opacity(0.16))
+                                .frame(height: 3.5)
+                            Capsule()
+                                .fill(Color.green.opacity(0.85))
+                                .frame(width: max(4, geo.size.width * milestone.progress), height: 3.5)
+                        }
+                    }
+                    .frame(height: 3.5)
                 }
                 .padding(.horizontal, 8)
-                .padding(.vertical, 6)
-                .background(Color.secondary.opacity(0.10))
+                .padding(.vertical, 7)
+                .background(Color.secondary.opacity(0.08))
                 .cornerRadius(7)
             }
             .buttonStyle(.plain)
+            .help("Open Rill Dashboard & Settings")
 
             // Permissions warning if missing
             if !state.hasMicrophonePermission || !state.hasAccessibilityPermission {
@@ -279,7 +205,7 @@ struct MenuBarPopoverView: View {
 
             Divider()
 
-            // Footer with shortcuts, tiny Logs icon, and Quit
+            // Minimal Footer: shortcuts, Gear icon (Dashboard & Settings), and Quit
             HStack(spacing: 8) {
                 HStack(spacing: 5) {
                     Text("Hold Right ⌥")
@@ -296,29 +222,14 @@ struct MenuBarPopoverView: View {
                         .cornerRadius(4)
                 }
                 Spacer()
-                Button(action: onResetAccessibility) {
-                    Image(systemName: "lock.rotation")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("Reset Accessibility Permission")
 
-                Button(action: onOpenOnboarding) {
-                    Image(systemName: "questionmark.circle")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
+                Button(action: onOpenDashboard) {
+                    Image(systemName: "gearshape.fill")
+                        .font(.system(size: 12.5))
+                        .foregroundColor(.green)
                 }
                 .buttonStyle(.plain)
-                .help("Setup Walkthrough")
-
-                Button(action: onOpenLogs) {
-                    Image(systemName: "doc.text")
-                        .font(.system(size: 11.5))
-                        .foregroundColor(.secondary)
-                }
-                .buttonStyle(.plain)
-                .help("View Logs")
+                .help("Open Dashboard & Settings")
 
                 Button("Quit") {
                     onQuit()
@@ -328,16 +239,8 @@ struct MenuBarPopoverView: View {
             }
         }
         .padding(14)
-        .frame(width: 310)
+        .frame(width: 300)
         .fixedSize(horizontal: false, vertical: true)
-    }
-
-    private var deleteAddonTooltip: String {
-        if state.enhancedSizeMB >= 1000 {
-            let gb = Double(state.enhancedSizeMB) / 1024.0
-            return String(format: "Remove Gemma 4 add-on (~%.1f GB) & revert to Standard", gb)
-        }
-        return "Remove Gemma 4 add-on & revert to Standard"
     }
 
     private var statusColor: Color {

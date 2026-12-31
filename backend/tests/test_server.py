@@ -1185,5 +1185,16 @@ class TestProfessionalPolishMode(ServerTestBase):
         with mock.patch.object(server, "_load_llm_tier", side_effect=AssertionError("Superseded switch should not load")):
             server._switch_llm_tier("enhanced", False, expected_seq=4)
 
+    def test_redownload_llm_submits_forced_redownload(self) -> None:
+        with mock.patch.object(server.state.mlx_executor, "submit") as mock_submit:
+            resp = self.client.post("/redownload_llm", json_body={"tier": "standard"})
+        self.assertEqual(resp.status_code, 200)
+        body = resp.json()
+        self.assertEqual(body["status"], "loading")
+        self.assertTrue(body["redownloading"])
+        mock_submit.assert_called_once_with(
+            server._switch_llm_tier, "standard", False, server.state.llm_switch_seq, True
+        )
+
 
 
