@@ -202,7 +202,7 @@ rill/
 - **Hardened Local Engine**: Ephemeral localhost port, per-session 256-bit Bearer token, DNS-rebinding & CSRF protection, parent-PID watchdog, password-field exclusion, and private `0600` logs.
 - **Continuous Audits**: Automated **CodeQL**, **Ruff security linting**, **Dependabot**, **`pip-audit` CVE scanning** against `backend/uv.lock`, and **77 unit & security regression tests** run in GitHub Actions on every push.
 - **Verifiable Releases & Supply Chain**: Every release ships with **SHA-256 checksums** (`SHA256SUMS*.txt`), a **CycloneDX 1.5 SBOM** (`rill-sbom.cdx.json`), and **Sigstore build provenance** (`gh attestation verify`). See [SECURITY.md](SECURITY.md) for our threat model and responsible disclosure policy.
-- **Open & Transparent Development**: Built with AI-assisted engineering (Gemini) and verified by deterministic, publicly auditable CI checks (77 automated tests, CodeQL, Ruff, `pip-audit`, and Sigstore provenance) on every commit.
+- **Open & Transparent Development**: Built with AI-assisted engineering (Gemini Neon / Carbon) and verified by deterministic, publicly auditable CI checks (77 automated tests, CodeQL, Ruff, `pip-audit`, and Sigstore provenance) on every commit.
 
 ---
 

@@ -28,7 +28,7 @@ Rill is designed from the ground up to keep your voice and text strictly on your
 
 ## Supply Chain, Build Provenance & Development Transparency
 
-Rill is developed using **AI-assisted engineering** (Gemini) paired with strict, deterministic, publicly verifiable security controls on every commit and release:
+Rill is developed using **AI-assisted engineering** (Gemini Neon / Carbon) paired with strict, deterministic, publicly verifiable security controls on every commit and release:
 
 - **77 Automated Unit & Security Regression Tests**: Run in GitHub Actions on every push and pull request (`backend/tests/`), covering auth tokens, DNS rebinding, CSRF rejection, WAV size/header validation, prompt-injection isolation, and cleanup faithfulness.
 - **Static & Dependency Analysis**: Automated **GitHub CodeQL**, **Ruff security linting (`S` rules)**, **Dependabot** alerts/PRs, and **`pip-audit` CVE scanning** against the full locked dependency set in `backend/uv.lock`.
