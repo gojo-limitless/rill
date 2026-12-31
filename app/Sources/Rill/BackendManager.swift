@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import Security
@@ -193,9 +194,16 @@ final class BackendManager {
                 }
             }
 
-            if !FileManager.default.fileExists(atPath: supportVenvPython.path) {
+            let stampURL = supportBackend.appendingPathComponent(".deps_stamp")
+            let expectedStamp = computeDepsStamp(in: supportBackend)
+            let existingStamp = try? String(contentsOf: stampURL, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)
+            let venvExists = FileManager.default.fileExists(atPath: supportVenvPython.path)
+            let needsSync = !venvExists || (existingStamp != expectedStamp)
+
+            if needsSync {
                 await MainActor.run {
-                    self.onStatusChange?(.loading("Setting up Local AI runtime (first run)..."))
+                    let msg = venvExists ? "Updating Local AI packages..." : "Setting up Local AI runtime (first run)..."
+                    self.onStatusChange?(.loading(msg))
                 }
                 let ok = await bootstrapEnvironment(in: supportBackend)
                 if !ok {
@@ -204,6 +212,7 @@ final class BackendManager {
                     }
                     return
                 }
+                try? expectedStamp.write(to: stampURL, atomically: true, encoding: .utf8)
             }
 
             workDir = supportBackend
@@ -215,6 +224,17 @@ final class BackendManager {
             serverURL: workDir.appendingPathComponent("server.py"),
             workDir: workDir
         )
+    }
+
+    private func computeDepsStamp(in dir: URL) -> String {
+        var hasher = SHA256()
+        for filename in ["pyproject.toml", "uv.lock"] {
+            let fileURL = dir.appendingPathComponent(filename)
+            if let data = try? Data(contentsOf: fileURL) {
+                hasher.update(data: data)
+            }
+        }
+        return hasher.finalize().map { String(format: "%02x", $0) }.joined()
     }
 
     private func findUvPath() -> String? {

@@ -38,15 +38,19 @@ mkdir -p "$BACKEND_DIR"
 cp /opt/rill/backend/server.py "$BACKEND_DIR/server.py"
 cp /opt/rill/backend/pyproject.toml "$BACKEND_DIR/pyproject.toml"
 
-if [ ! -x "$BACKEND_DIR/.venv/bin/python" ]; then
+EXPECTED_STAMP="$(sha256sum "$BACKEND_DIR/pyproject.toml" | awk '{print $1}')"
+CURRENT_STAMP="$(cat "$BACKEND_DIR/.deps_stamp" 2>/dev/null || true)"
+
+if [ ! -x "$BACKEND_DIR/.venv/bin/python" ] || [ "$CURRENT_STAMP" != "$EXPECTED_STAMP" ]; then
     UV_BIN="$(command -v uv || echo "$HOME/.local/bin/uv")"
     if [ ! -x "$UV_BIN" ]; then
         echo "[Rill] First-time setup: installing uv runtime..."
         curl -LsSf https://astral.sh/uv/install.sh | sh
         UV_BIN="$HOME/.local/bin/uv"
     fi
-    echo "[Rill] First-time setup: installing local AI engine (Python 3.12)..."
+    echo "[Rill] Syncing local AI engine packages (Python 3.12)..."
     (cd "$BACKEND_DIR" && "$UV_BIN" sync --python 3.12)
+    echo "$EXPECTED_STAMP" > "$BACKEND_DIR/.deps_stamp"
 fi
 
 # Include system GTK3 PyGObject bindings so GTK3 works inside the isolated venv
