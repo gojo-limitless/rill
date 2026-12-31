@@ -30,6 +30,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var onboardingWindow: NSWindow?
     private var hideOverlayWorkItem: DispatchWorkItem?
     private var permissionPollTimer: Timer?
+    private var updateCheckTimer: Timer?
 
     // Per-dictation captured context (used silently for tone & speak-to-edit)
     private var activeAppName: String = "Mac"
@@ -50,6 +51,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         backend.start(initialLLMTier: state.writingEngine.rawValue)
         hotkeys.start()
         startPermissionPolling()
+        startUpdateChecking()
 
         if !state.hasCompletedOnboarding {
             openOnboardingWindow(resetStep: true)
@@ -58,6 +60,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationWillTerminate(_ notification: Notification) {
         permissionPollTimer?.invalidate()
+        updateCheckTimer?.invalidate()
         hotkeys.stop()
         if let rec = recorder.stop() {
             try? FileManager.default.removeItem(at: rec.url)
@@ -255,6 +258,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             }
         }
 
+        recorder.onAudioRouteInterrupted = { [weak self] in
+            guard let self = self else { return }
+            if let rec = self.recorder.stop() {
+                try? FileManager.default.removeItem(at: rec.url)
+            }
+            self.hotkeys.resetState()
+            self.setPhase(.error("Microphone changed — try again"), autoHideAfter: 2.2)
+        }
+
         hotkeys.onStartRecording = { [weak self] in
             self?.beginDictation()
         }
@@ -265,6 +277,29 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotkeys.onCancelRecording = { [weak self] in
             self?.cancelDictation()
+        }
+    }
+
+    private func startUpdateChecking() {
+        // Privacy-safe check against GitHub Releases (3s after launch, then once every 24h)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3.0) { [weak self] in
+            self?.runUpdateCheck()
+        }
+        updateCheckTimer?.invalidate()
+        updateCheckTimer = Timer.scheduledTimer(withTimeInterval: 86_400, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                self?.runUpdateCheck()
+            }
+        }
+    }
+
+    private func runUpdateCheck() {
+        Task {
+            if let update = await UpdateChecker.checkForUpdate() {
+                await MainActor.run {
+                    self.state.availableUpdate = update
+                }
+            }
         }
     }
 

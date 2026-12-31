@@ -1,5 +1,6 @@
 import AppKit
 import Foundation
+import ServiceManagement
 import SwiftUI
 
 enum LanguageStyle: String, CaseIterable, Identifiable, Codable {
@@ -224,6 +225,8 @@ final class AppState: ObservableObject {
     @Published var keepInClipboard: Bool = true {
         didSet { UserDefaults.standard.set(keepInClipboard, forKey: "rill.keepInClipboard") }
     }
+    @Published var launchAtLogin: Bool = false
+    @Published var availableUpdate: AvailableUpdate? = nil
 
     @Published var vocabulary: [String] = [] {
         didSet { saveCodable(vocabulary, key: "rill.vocabulary") }
@@ -320,6 +323,20 @@ final class AppState: ObservableObject {
         let historyWords = self.history.reduce(0) { $0 + $1.formattedText.split(whereSeparator: { $0.isWhitespace }).count }
         self.lifetimeWordsDictated = max(savedLifetime, historyWords)
         self.hasCompletedOnboarding = d.bool(forKey: "rill.hasCompletedOnboarding")
+        self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
+    }
+
+    func setLaunchAtLogin(_ enabled: Bool) {
+        do {
+            if enabled {
+                try SMAppService.mainApp.register()
+            } else {
+                try SMAppService.mainApp.unregister()
+            }
+        } catch {
+            // Keep UI synced with actual system registration state
+        }
+        self.launchAtLogin = (SMAppService.mainApp.status == .enabled)
     }
 
     func recordHistory(_ item: DictationHistoryItem) {

@@ -15,8 +15,16 @@ final class AudioRecorder {
     private var startedAt: Date?
     private var peakLevel: Float = 0.0
     private let lock = NSLock()
+    private var configChangeObserver: NSObjectProtocol?
 
     var onLevelUpdate: ((Float) -> Void)?
+    var onAudioRouteInterrupted: (() -> Void)?
+
+    deinit {
+        if let obs = configChangeObserver {
+            NotificationCenter.default.removeObserver(obs)
+        }
+    }
 
     static func requestPermission(completion: @escaping (Bool) -> Void) {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
@@ -55,9 +63,19 @@ final class AudioRecorder {
             }
         }
 
-        let engine = AVAudioEngine()
-        let inputNode = engine.inputNode
-        let inputFormat = inputNode.outputFormat(forBus: 0)
+        var engine = AVAudioEngine()
+        var inputNode = engine.inputNode
+        var inputFormat = inputNode.outputFormat(forBus: 0)
+
+        // After AirPods switch or Mac wake, CoreAudio occasionally reports 0 Hz on the first read;
+        // reset once and re-query before failing.
+        if inputFormat.sampleRate <= 0 || inputFormat.channelCount == 0 {
+            engine.stop()
+            engine.reset()
+            engine = AVAudioEngine()
+            inputNode = engine.inputNode
+            inputFormat = inputNode.outputFormat(forBus: 0)
+        }
 
         guard inputFormat.sampleRate > 0, inputFormat.channelCount > 0 else {
             throw NSError(
@@ -159,6 +177,24 @@ final class AudioRecorder {
             }
         }
 
+        if let obs = configChangeObserver {
+            NotificationCenter.default.removeObserver(obs)
+            configChangeObserver = nil
+        }
+        configChangeObserver = NotificationCenter.default.addObserver(
+            forName: .AVAudioEngineConfigurationChange,
+            object: engine,
+            queue: .main
+        ) { [weak self] _ in
+            guard let self = self else { return }
+            self.lock.lock()
+            let wasRecording = self.isRecording
+            self.lock.unlock()
+            if wasRecording {
+                self.onAudioRouteInterrupted?()
+            }
+        }
+
         engine.prepare()
         try engine.start()
         self.startedAt = Date()
@@ -177,6 +213,10 @@ final class AudioRecorder {
     private func stopLocked() -> RecordingResult? {
         guard isRecording else { return nil }
         isRecording = false
+        if let obs = configChangeObserver {
+            NotificationCenter.default.removeObserver(obs)
+            configChangeObserver = nil
+        }
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         engine = nil

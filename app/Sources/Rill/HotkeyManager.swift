@@ -11,14 +11,28 @@ final class HotkeyManager {
     private var localFlagsMonitor: Any?
     private var globalKeyMonitor: Any?
     private var localKeyMonitor: Any?
+    private var wakeObservers: [NSObjectProtocol] = []
 
     private var isHoldingRightOption = false
     private var holdStartedAt: Date?
     private var otherKeyPressedDuringHold = false
     private var isToggleRecording = false
 
+    deinit {
+        stop()
+    }
+
     func start() {
         stop()
+        installMonitors()
+        installWakeObservers()
+    }
+
+    private func installMonitors() {
+        if let m = globalFlagsMonitor { NSEvent.removeMonitor(m) }
+        if let m = localFlagsMonitor { NSEvent.removeMonitor(m) }
+        if let m = globalKeyMonitor { NSEvent.removeMonitor(m) }
+        if let m = localKeyMonitor { NSEvent.removeMonitor(m) }
 
         globalFlagsMonitor = NSEvent.addGlobalMonitorForEvents(matching: .flagsChanged) { [weak self] event in
             self?.handleFlagsChanged(event)
@@ -37,7 +51,28 @@ final class HotkeyManager {
         }
     }
 
+    private func installWakeObservers() {
+        let nc = NSWorkspace.shared.notificationCenter
+        let names: [NSNotification.Name] = [
+            NSWorkspace.didWakeNotification,
+            NSWorkspace.screensDidWakeNotification,
+            NSWorkspace.sessionDidBecomeActiveNotification
+        ]
+        wakeObservers = names.map { name in
+            nc.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                guard let self = self else { return }
+                self.resetState()
+                self.installMonitors()
+            }
+        }
+    }
+
     func stop() {
+        let nc = NSWorkspace.shared.notificationCenter
+        for obs in wakeObservers {
+            nc.removeObserver(obs)
+        }
+        wakeObservers.removeAll()
         if let m = globalFlagsMonitor { NSEvent.removeMonitor(m) }
         if let m = localFlagsMonitor { NSEvent.removeMonitor(m) }
         if let m = globalKeyMonitor { NSEvent.removeMonitor(m) }

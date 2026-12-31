@@ -53,6 +53,29 @@ struct MenuBarPopoverView: View {
                     .foregroundColor(.green)
             }
 
+            if let update = state.availableUpdate {
+                Button {
+                    NSWorkspace.shared.open(update.releaseURL)
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "arrow.down.circle.fill")
+                            .font(.system(size: 11.5))
+                            .foregroundColor(.green)
+                        Text("Update available (v\(update.version))")
+                            .font(.caption.weight(.medium))
+                        Spacer()
+                        Image(systemName: "arrow.up.right")
+                            .font(.system(size: 10))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 6)
+                    .background(Color.green.opacity(0.12))
+                    .cornerRadius(7)
+                }
+                .buttonStyle(.plain)
+            }
+
             Divider()
 
             // Language Style row
@@ -121,6 +144,14 @@ struct MenuBarPopoverView: View {
                     .font(.caption)
                 Toggle("Keep dictated text in clipboard", isOn: $state.keepInClipboard)
                     .font(.caption)
+                Toggle(
+                    "Launch at login",
+                    isOn: Binding(
+                        get: { state.launchAtLogin },
+                        set: { state.setLaunchAtLogin($0) }
+                    )
+                )
+                .font(.caption)
             }
 
             // Lifetime Words & Milestone Card
