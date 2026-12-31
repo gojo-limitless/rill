@@ -13,6 +13,7 @@ import re
 import shutil
 import sys
 import tempfile
+import threading
 import time
 import traceback
 from typing import Optional
@@ -40,6 +41,12 @@ GGUF_LLM_REPO = os.environ.get("RILL_GGUF_REPO", "Qwen/Qwen2.5-1.5B-Instruct-GGU
 GGUF_LLM_FILE = os.environ.get("RILL_GGUF_FILE", "qwen2.5-1.5b-instruct-q4_k_m.gguf")
 
 ALLOWED_LLM_TIERS = {
+    "lite": {
+        "label": "Ultra-Light (TinyASR Only)",
+        "mlx_repo": "none",
+        "gguf_repo": "none",
+        "gguf_file": "",
+    },
     "standard": {
         "label": "Standard",
         "mlx_repo": LLM_MODEL_ID,
@@ -60,6 +67,8 @@ IS_APPLE_SILICON = sys.platform == "darwin" and platform.machine() == "arm64"
 HOST = os.environ.get("RILL_HOST", "127.0.0.1")
 PORT = int(os.environ.get("RILL_PORT", "8765"))
 AUTH_TOKEN = os.environ.get("RILL_AUTH_TOKEN", "")
+DEFAULT_IDLE_UNLOAD_SECONDS = int(os.environ.get("RILL_IDLE_UNLOAD_SECONDS", "300"))
+PARENT_PID = int(os.environ.get("RILL_PARENT_PID", "0") or "0")
 
 # Hard input & resource limits (prevents DoS / OOM / runaway generation)
 MAX_AUDIO_BYTES = 25 * 1024 * 1024  # 25 MB (~13 min of 16kHz 16-bit mono WAV)
@@ -187,6 +196,9 @@ class EngineState:
         self.llm_model_id: str = ALLOWED_LLM_TIERS[DEFAULT_LLM_TIER]["mlx_repo"]
         self.llm_model = None
         self.llm_tokenizer = None
+        self.llm_sleeping: bool = False
+        self.idle_unload_seconds: int = max(0, DEFAULT_IDLE_UNLOAD_SECONDS)
+        self.last_activity_at: float = time.monotonic()
         self.llm_switch_seq: int = 0
         # Single dedicated thread so all MLX Metal/CPU streams stay on one thread
         self.mlx_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="mlx-worker")
@@ -195,9 +207,60 @@ class EngineState:
 state = EngineState()
 
 
+def _parent_is_alive(pid: int) -> bool:
+    if pid <= 1:
+        return True
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _sleep_llm_if_idle() -> None:
+    if state.idle_unload_seconds <= 0 or state.llm_tier == "lite" or state.llm_model is None:
+        return
+    if (time.monotonic() - state.last_activity_at) < state.idle_unload_seconds:
+        return
+    _release_llm_memory()
+    state.llm_sleeping = True
+    print(f"[Rill] Writing AI entered sleep mode after {state.idle_unload_seconds}s idle (RAM freed)", flush=True)
+
+
+def _ensure_llm_awake() -> None:
+    """Transparently reload the writing LLM if it was unloaded during idle sleep."""
+    state.last_activity_at = time.monotonic()
+    if state.llm_tier == "lite" or state.llm_model is not None:
+        return
+    if state.llm_sleeping:
+        print(f"[Rill] Waking writing AI ({state.llm_tier})...", flush=True)
+        _load_llm_tier(state.llm_tier)
+        state.llm_sleeping = False
+
+
+def _background_housekeeper() -> None:
+    """Watches for parent app exit (prevents orphaned backends) and idle LLM sleep."""
+    while True:
+        time.sleep(3.0)
+        if PARENT_PID > 1 and not _parent_is_alive(PARENT_PID):
+            print(f"[Rill] Parent process {PARENT_PID} exited — shutting down backend.", flush=True)
+            os._exit(0)
+        if (
+            state.idle_unload_seconds > 0
+            and state.status == "ready"
+            and state.llm_tier != "lite"
+            and state.llm_model is not None
+            and (time.monotonic() - state.last_activity_at) >= state.idle_unload_seconds
+        ):
+            state.mlx_executor.submit(_sleep_llm_if_idle)
+
+
 @asynccontextmanager
 async def _lifespan(_app: FastAPI):
     state.mlx_executor.submit(_load_models)
+    threading.Thread(target=_background_housekeeper, daemon=True, name="rill-housekeeper").start()
     yield
 
 
@@ -261,6 +324,11 @@ class DeleteLLMAddonRequest(BaseModel):
     tier: str = "enhanced"
 
 
+class IdleSleepRequest(BaseModel):
+    enabled: bool = True
+    seconds: int = 300
+
+
 def _hf_cache_dir() -> Path:
     try:
         from huggingface_hub.constants import HF_HUB_CACHE
@@ -309,6 +377,12 @@ def _get_llm_tier_cache_info(tier: str) -> tuple[bool, int]:
 
 
 def _load_llm_tier(tier: str) -> None:
+    if tier == "lite":
+        state.llm_model = None
+        state.llm_tokenizer = None
+        state.llm_model_id = "none"
+        state.llm_tier = "lite"
+        return
     cfg = ALLOWED_LLM_TIERS[tier]
     if IS_APPLE_SILICON:
         from mlx_lm import load as mlx_load
@@ -332,6 +406,8 @@ def _load_llm_tier(tier: str) -> None:
         state.llm_tokenizer = "llama_cpp"
         state.llm_model_id = cfg["gguf_repo"]
     state.llm_tier = tier
+    state.llm_sleeping = False
+    state.last_activity_at = time.monotonic()
 
 
 def _release_llm_memory() -> None:
@@ -400,8 +476,9 @@ def _load_models() -> None:
         _load_llm_tier(tier)
 
         # Warm up shaders / KV cache so the very first dictation is fast
-        state.stage = "Almost ready..."
-        _run_llm(BASE_CLEANUP_PROMPT, "<transcript>hello world</transcript>", max_tokens=24)
+        if tier != "lite":
+            state.stage = "Almost ready..."
+            _run_llm(BASE_CLEANUP_PROMPT, "<transcript>hello world</transcript>", max_tokens=24)
 
         state.status = "ready"
         state.stage = "Ready"
@@ -447,8 +524,9 @@ def _switch_llm_tier(
         if expected_seq is not None and expected_seq != state.llm_switch_seq:
             return
 
-        state.stage = "Almost ready..."
-        _run_llm(BASE_CLEANUP_PROMPT, "<transcript>hello world</transcript>", max_tokens=24)
+        if tier != "lite":
+            state.stage = "Almost ready..."
+            _run_llm(BASE_CLEANUP_PROMPT, "<transcript>hello world</transcript>", max_tokens=24)
 
         state.status = "ready"
         state.stage = "Ready"
@@ -676,6 +754,42 @@ def _is_faithful_cleanup(raw_text: str, cleaned: str, min_overlap: float = 0.55)
     return True
 
 
+def _rule_based_clean(text: str) -> str:
+    """Sub-millisecond, zero-RAM deterministic cleanup used in Ultra-Light (TinyASR Only) mode."""
+    t = text.strip()
+    if not t:
+        return ""
+    # Strip spoken fillers (um, uh, er, ah, basically, you know)
+    t = re.sub(r"(?i)\b(u+m+|u+h+|e+r+m*|a+h+|you know|basically)\b[,\s]*", " ", t)
+    # Collapse consecutive stutters ("the the" -> "the")
+    t = re.sub(r"(?i)\b([a-z]+)\s+\1\b", r"\1", t)
+    # Simple word-level self-correction ("Tuesday no wait Thursday" -> "Thursday")
+    t = re.sub(r"(?i)\b\w+\s*,?\s*(?:no\s+wait|actually\s+make\s+that|make\s+that)\s+", "", t)
+    t = re.sub(r"\s{2,}", " ", t).strip()
+    t = re.sub(r"\s+([,.;:!?])", r"\1", t).lstrip(", ")
+    if not t:
+        return text.strip()
+    t = re.sub(r"\bi\b", "I", t)
+
+    # Smart bullet formatting for explicit "first ... second ... third ..." enumerations
+    m = re.match(
+        r"(?i)^(.*?)\bfirst[,:\s]+(.+?)\bsecond[,:\s]+(.+?)(?:,\s*)?(?:and\s+)?\bthird[,:\s]+(.+)$",
+        t,
+    )
+    if m:
+        intro = m.group(1).strip().rstrip(".,:")
+        items = []
+        for raw_item in (m.group(2), m.group(3), m.group(4)):
+            item = re.sub(r"(?i)\s+and$", "", raw_item.strip().rstrip(",.; ")).strip()
+            if item:
+                items.append(item[0].upper() + item[1:])
+        if len(items) >= 2:
+            prefix = f"{intro[0].upper() + intro[1:]}:\n" if intro else ""
+            return prefix + "\n".join(f"- {it}" for it in items)
+
+    return t[0].upper() + t[1:]
+
+
 def _clean_text(
     raw_text: str,
     mode: str = "auto",
@@ -686,6 +800,12 @@ def _clean_text(
     text = raw_text.strip()[:MAX_TEXT_CHARS]
     if not text or mode == "raw":
         return text
+
+    # Ultra-Light (TinyASR Only) mode: zero LLM RAM, instant deterministic cleanup
+    if state.llm_tier == "lite":
+        return _rule_based_clean(text)
+
+    _ensure_llm_awake()
 
     # Dedicated clean paths for Hindi / Hinglish styles
     if language_style == "hinglish_to_english":
@@ -744,6 +864,7 @@ def _clean_text(
 
 
 def _edit_selected_text(selected_text: str, instruction: str, vocabulary: Optional[list[str]] = None) -> str:
+    _ensure_llm_awake()
     clipped_selected = selected_text[:MAX_TEXT_CHARS]
     clipped_instruction = instruction[:MAX_TEXT_CHARS]
     prompt = EDIT_SYSTEM_PROMPT
@@ -889,8 +1010,23 @@ def health() -> dict:
         "stt_model": state.stt_model_id,
         "llm_tier": state.llm_tier,
         "llm_model": state.llm_model_id,
+        "llm_sleeping": state.llm_sleeping,
+        "idle_sleep_enabled": state.idle_unload_seconds > 0,
         "enhanced_downloaded": enhanced_downloaded,
         "enhanced_size_mb": enhanced_size_mb,
+    }
+
+
+@app.post("/set_idle_sleep")
+def set_idle_sleep(req: IdleSleepRequest) -> dict:
+    if req.enabled:
+        state.idle_unload_seconds = max(30, min(req.seconds, 3600))
+    else:
+        state.idle_unload_seconds = 0
+    state.last_activity_at = time.monotonic()
+    return {
+        "idle_sleep_enabled": state.idle_unload_seconds > 0,
+        "idle_unload_seconds": state.idle_unload_seconds,
     }
 
 

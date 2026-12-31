@@ -43,6 +43,7 @@ enum LanguageStyle: String, CaseIterable, Identifiable, Codable {
 }
 
 enum WritingEngineTier: String, CaseIterable, Identifiable, Codable {
+    case lite = "lite"
     case standard = "standard"
     case enhanced = "enhanced"
 
@@ -50,8 +51,25 @@ enum WritingEngineTier: String, CaseIterable, Identifiable, Codable {
 
     var title: String {
         switch self {
+        case .lite: return "Ultra-Light (TinyASR Only)"
         case .standard: return "Standard (Light)"
         case .enhanced: return "Enhanced (Gemma 4)"
+        }
+    }
+}
+
+enum OverlayStyle: String, CaseIterable, Identifiable, Codable {
+    case standard = "standard"
+    case compact = "compact"
+    case off = "off"
+
+    var id: String { rawValue }
+
+    var title: String {
+        switch self {
+        case .standard: return "Standard"
+        case .compact: return "Compact"
+        case .off: return "Off"
         }
     }
 }
@@ -225,6 +243,15 @@ final class AppState: ObservableObject {
     @Published var keepInClipboard: Bool = true {
         didSet { UserDefaults.standard.set(keepInClipboard, forKey: "rill.keepInClipboard") }
     }
+    @Published var soundEffectsEnabled: Bool = true {
+        didSet { UserDefaults.standard.set(soundEffectsEnabled, forKey: "rill.soundEffectsEnabled") }
+    }
+    @Published var autoSleepAI: Bool = true {
+        didSet { UserDefaults.standard.set(autoSleepAI, forKey: "rill.autoSleepAI") }
+    }
+    @Published var overlayStyle: OverlayStyle = .standard {
+        didSet { UserDefaults.standard.set(overlayStyle.rawValue, forKey: "rill.overlayStyle") }
+    }
     @Published var launchAtLogin: Bool = false
     @Published var availableUpdate: AvailableUpdate? = nil
 
@@ -299,6 +326,15 @@ final class AppState: ObservableObject {
         }
         if d.object(forKey: "rill.keepInClipboard") != nil {
             self.keepInClipboard = d.bool(forKey: "rill.keepInClipboard")
+        }
+        if d.object(forKey: "rill.soundEffectsEnabled") != nil {
+            self.soundEffectsEnabled = d.bool(forKey: "rill.soundEffectsEnabled")
+        }
+        if d.object(forKey: "rill.autoSleepAI") != nil {
+            self.autoSleepAI = d.bool(forKey: "rill.autoSleepAI")
+        }
+        if let rawOverlay = d.string(forKey: "rill.overlayStyle"), let ov = OverlayStyle(rawValue: rawOverlay) {
+            self.overlayStyle = ov
         }
 
         if let savedVocab: [String] = loadCodable(key: "rill.vocabulary") {

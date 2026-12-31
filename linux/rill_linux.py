@@ -8,6 +8,7 @@ Supports both X11 (xclip + xdotool) and Wayland (wl-copy + wtype/ydotool).
 from __future__ import annotations
 
 import array
+import hashlib
 import json
 import math
 import os
@@ -60,6 +61,145 @@ CONFIG_FILE = STATE_DIR / "config.json"
 LOG_FILE = STATE_DIR / "backend.log"
 CONTROL_SOCK = STATE_DIR / "control.sock"
 SOUNDS_DIR = Path("/opt/rill/assets/sounds")
+APP_VERSION = os.environ.get("RILL_APP_VERSION", "0.9.0")
+LATEST_RELEASE_API = "https://api.github.com/repos/gojo-limitless/rill/releases/latest"
+ALLOWED_RELEASE_PREFIX = "https://github.com/gojo-limitless/rill/releases/"
+
+
+def _is_newer_version(remote: str, current: str) -> bool:
+    def _parse(v: str) -> list[int]:
+        out = []
+        for part in v.lstrip("vV ").split("."):
+            digits = "".join(ch for ch in part if ch.isdigit())
+            if digits:
+                out.append(int(digits))
+        return out
+
+    r_parts, c_parts = _parse(remote), _parse(current)
+    n = max(len(r_parts), len(c_parts))
+    if n == 0:
+        return False
+    for i in range(n):
+        rv = r_parts[i] if i < len(r_parts) else 0
+        cv = c_parts[i] if i < len(c_parts) else 0
+        if rv != cv:
+            return rv > cv
+    return False
+
+
+def _detect_linux_pkg_kind() -> str:
+    if shutil.which("dnf") or shutil.which("rpm"):
+        return "rpm"
+    return "deb"
+
+
+def _parse_checksum_for_file(filename: str, checksum_text: str) -> Optional[str]:
+    for line in checksum_text.splitlines():
+        parts = line.split()
+        if len(parts) >= 2 and parts[1].endswith(filename):
+            return parts[0].strip().lower()
+    return None
+
+
+def _sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest().lower()
+
+
+def _check_for_update() -> Optional[dict]:
+    """Query GitHub Releases for a newer Linux package (.rpm on Fedora, .deb on Ubuntu)."""
+    req = urllib.request.Request(
+        LATEST_RELEASE_API,
+        headers={
+            "Accept": "application/vnd.github+json",
+            "User-Agent": f"Rill-Linux/{APP_VERSION}",
+        },
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            release = json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+    if release.get("draft") or release.get("prerelease"):
+        return None
+    remote_ver = (release.get("tag_name") or "").lstrip("vV ").strip()
+    if not remote_ver or not _is_newer_version(remote_ver, APP_VERSION):
+        return None
+
+    pkg_kind = _detect_linux_pkg_kind()
+    pkg_suffix = ".rpm" if pkg_kind == "rpm" else ".deb"
+    sha_name = "SHA256SUMS-fedora.txt" if pkg_kind == "rpm" else "SHA256SUMS-linux.txt"
+
+    pkg_url = None
+    pkg_name = None
+    sha_url = None
+    for asset in release.get("assets") or []:
+        name = asset.get("name") or ""
+        url = asset.get("browser_download_url") or ""
+        if not url.startswith(ALLOWED_RELEASE_PREFIX):
+            continue
+        if name.endswith(pkg_suffix):
+            pkg_url = url
+            pkg_name = name
+        elif name == sha_name:
+            sha_url = url
+
+    if not pkg_url or not pkg_name:
+        return None
+    return {
+        "version": remote_ver,
+        "pkg_kind": pkg_kind,
+        "pkg_name": pkg_name,
+        "pkg_url": pkg_url,
+        "sha_url": sha_url,
+        "release_url": release.get("html_url") or "",
+    }
+
+
+def _download_and_install_update(info: dict, interactive_tty: bool = False) -> tuple[bool, str]:
+    """Download .rpm/.deb from GitHub Releases, verify SHA-256, and upgrade via pkexec (GNOME Polkit) or sudo."""
+    work_dir = Path(tempfile.mkdtemp(prefix="rill-update-"))
+    os.chmod(work_dir, 0o700)
+    try:
+        pkg_path = work_dir / info["pkg_name"]
+        urllib.request.urlretrieve(info["pkg_url"], str(pkg_path))
+
+        if info.get("sha_url"):
+            with urllib.request.urlopen(info["sha_url"], timeout=15) as resp:
+                sha_text = resp.read().decode("utf-8", errors="ignore")
+            expected = _parse_checksum_for_file(info["pkg_name"], sha_text)
+            if expected:
+                actual = _sha256_file(pkg_path)
+                if actual != expected:
+                    return False, "SHA-256 checksum mismatch — update aborted."
+
+        if info["pkg_kind"] == "rpm":
+            install_cmd = ["dnf", "upgrade", "-y", str(pkg_path)]
+        else:
+            install_cmd = ["apt-get", "install", "-y", str(pkg_path)]
+
+        if not interactive_tty and shutil.which("pkexec"):
+            cmd = ["pkexec", *install_cmd]
+        elif shutil.which("sudo"):
+            cmd = ["sudo", *install_cmd]
+        else:
+            return False, f"Downloaded to {pkg_path} — install manually with root privileges."
+
+        res = subprocess.run(cmd, check=False)
+        if res.returncode != 0:
+            return False, "Update canceled or failed."
+        return True, f"Updated to Rill v{info['version']}!"
+    except Exception as exc:
+        return False, f"Update failed: {exc}"
+    finally:
+        shutil.rmtree(work_dir, ignore_errors=True)
 
 
 def _send_control_command(cmd: str) -> bool:
@@ -320,14 +460,20 @@ class ObsidianHUD(Gtk.Window):
         self._phase = "idle"
         self._label = ""
         self._level = 0.0
+        self._style = "standard"
         self._hide_timer_id: Optional[int] = None
 
         self.resize(300, 76)
         self.connect("draw", self._on_draw)
 
+    def set_style(self, style: str) -> None:
+        self._style = style if style in ("standard", "compact", "off") else "standard"
+        if self._style == "off":
+            self.hide()
+
     def set_level(self, level: float) -> None:
         self._level = level
-        if self._phase == "recording":
+        if self._phase == "recording" and self._style != "off":
             self.queue_draw()
 
     def show_phase(self, phase: str, label: str = "", auto_hide_ms: int = 0) -> None:
@@ -338,12 +484,16 @@ class ObsidianHUD(Gtk.Window):
         self._phase = phase
         self._label = label
 
-        if phase == "idle":
+        if phase == "idle" or self._style == "off":
             self.hide()
             return
 
-        w = 276 if phase == "recording" else (188 if phase == "processing" else (154 if phase == "pasted" else 280))
-        h = 72
+        if self._style == "compact":
+            w = 112 if phase in ("recording", "processing", "pasted") else 220
+            h = 48
+        else:
+            w = 276 if phase == "recording" else (188 if phase == "processing" else (154 if phase == "pasted" else 280))
+            h = 72
         self.resize(w, h)
         self._reposition(w, h)
         self.show_all()
@@ -374,7 +524,7 @@ class ObsidianHUD(Gtk.Window):
         cr.paint()
         cr.set_operator(2)  # CAIRO_OPERATOR_OVER
 
-        pad = 12
+        pad = 9 if self._style == "compact" else 12
         pw, ph = w - pad * 2, h - pad * 2
         r = ph / 2.0
 
@@ -402,27 +552,41 @@ class ObsidianHUD(Gtk.Window):
         cy = pad + ph / 2.0
 
         if self._phase == "recording":
-            env = [0.28, 0.50, 0.76, 0.92, 1.0, 0.88, 1.0, 0.90, 0.74, 0.48, 0.28]
-            cr.set_source_rgba(0.30, 0.92, 0.56, 1.0)
-            for i, e in enumerate(env):
-                bh = max(4.5, min(22.0, 4.5 + e * 2.5 + self._level * 19.0 * e))
-                bx = pad + 24 + i * 7.8
-                cr.rectangle(bx, cy - bh / 2.0, 3.2, bh)
-                cr.fill()
-            cr.set_source_rgba(1, 1, 1, 0.96)
-            cr.select_font_face("Sans", 0, 1)
-            cr.set_font_size(14)
-            cr.move_to(pad + 124, cy + 5)
-            cr.show_text("Listening")
+            if self._style == "compact":
+                env = [0.45, 0.82, 1.0, 0.82, 0.45]
+                cr.set_source_rgba(0.30, 0.92, 0.56, 1.0)
+                total_w = len(env) * 7.0 - 4.0
+                start_x = pad + (pw - total_w) / 2.0
+                for i, e in enumerate(env):
+                    bh = max(3.5, min(14.0, 3.5 + e * 2.0 + self._level * 10.5 * e))
+                    cr.rectangle(start_x + i * 7.0, cy - bh / 2.0, 2.8, bh)
+                    cr.fill()
+            else:
+                env = [0.28, 0.50, 0.76, 0.92, 1.0, 0.88, 1.0, 0.90, 0.74, 0.48, 0.28]
+                cr.set_source_rgba(0.30, 0.92, 0.56, 1.0)
+                for i, e in enumerate(env):
+                    bh = max(4.5, min(22.0, 4.5 + e * 2.5 + self._level * 19.0 * e))
+                    bx = pad + 24 + i * 7.8
+                    cr.rectangle(bx, cy - bh / 2.0, 3.2, bh)
+                    cr.fill()
+                cr.set_source_rgba(1, 1, 1, 0.96)
+                cr.select_font_face("Sans", 0, 1)
+                cr.set_font_size(14)
+                cr.move_to(pad + 124, cy + 5)
+                cr.show_text("Listening")
         else:
             cr.set_source_rgba(0.30, 0.92, 0.56, 1.0) if self._phase != "error" else cr.set_source_rgba(1.0, 0.78, 0.25, 1.0)
-            cr.arc(pad + 26, cy, 5.5, 0, 2 * math.pi)
-            cr.fill()
-            cr.set_source_rgba(1, 1, 1, 0.95)
-            cr.select_font_face("Sans", 0, 1)
-            cr.set_font_size(13.5)
-            cr.move_to(pad + 44, cy + 5)
-            cr.show_text(self._label or self._phase.title())
+            if self._style == "compact" and self._phase != "error":
+                cr.arc(pad + pw / 2.0, cy, 4.5, 0, 2 * math.pi)
+                cr.fill()
+            else:
+                cr.arc(pad + 26, cy, 5.5, 0, 2 * math.pi)
+                cr.fill()
+                cr.set_source_rgba(1, 1, 1, 0.95)
+                cr.select_font_face("Sans", 0, 1)
+                cr.set_font_size(12.0 if self._style == "compact" else 13.5)
+                cr.move_to(pad + 44, cy + 5)
+                cr.show_text(self._label or self._phase.title())
 
         return False
 
@@ -444,15 +608,20 @@ class RillLinuxApp:
         self.alt_down = False
         self.history: list[str] = []
         self.lifetime_words: int = 0
+        self.overlay_style: str = "standard"
+        self.sound_enabled: bool = True
 
         self.selected_lang_idx = 0
         self._load_config()
 
         self.hud = ObsidianHUD()
+        self.hud.set_style(self.overlay_style)
         self.recorder = AudioCapture(on_level=self.hud.set_level)
         self.indicator = None
         self.status_item: Optional[Gtk.MenuItem] = None
         self.dictate_item: Optional[Gtk.MenuItem] = None
+        self.update_item: Optional[Gtk.MenuItem] = None
+        self.available_update: Optional[dict] = None
         self.milestone_item: Optional[Gtk.MenuItem] = None
         self.history_menu: Optional[Gtk.Menu] = None
 
@@ -474,6 +643,10 @@ class RillLinuxApp:
             saved_words = int(cfg.get("lifetime_words", 0))
             hist_words = sum(len(t.split()) for t in self.history)
             self.lifetime_words = max(saved_words, hist_words)
+            ov = str(cfg.get("overlay_style", "standard"))
+            if ov in ("standard", "compact", "off"):
+                self.overlay_style = ov
+            self.sound_enabled = bool(cfg.get("sound_enabled", True))
         except Exception:
             pass
 
@@ -485,6 +658,8 @@ class RillLinuxApp:
                         "lang_idx": self.selected_lang_idx,
                         "history": self.history[:25],
                         "lifetime_words": self.lifetime_words,
+                        "overlay_style": self.overlay_style,
+                        "sound_enabled": self.sound_enabled,
                     }
                 ),
                 encoding="utf-8",
@@ -542,8 +717,35 @@ class RillLinuxApp:
         hist_root.set_submenu(self.history_menu)
         menu.append(hist_root)
 
+        # Preferences submenu (Floating Overlay + Sound Chimes)
+        pref_root = Gtk.MenuItem(label="Preferences")
+        pref_sub = Gtk.Menu()
+
+        ov_group = None
+        for ov_key, ov_label in [("standard", "Overlay: Standard"), ("compact", "Overlay: Compact"), ("off", "Overlay: Off")]:
+            ov_item = Gtk.RadioMenuItem(label=ov_label, group=ov_group)
+            if ov_group is None:
+                ov_group = ov_item
+            if ov_key == self.overlay_style:
+                ov_item.set_active(True)
+            ov_item.connect("toggled", self._on_overlay_toggled, ov_key)
+            pref_sub.append(ov_item)
+
+        pref_sub.append(Gtk.SeparatorMenuItem())
+        sound_item = Gtk.CheckMenuItem(label="Activation Sound Chimes")
+        sound_item.set_active(self.sound_enabled)
+        sound_item.connect("toggled", self._on_sound_toggled)
+        pref_sub.append(sound_item)
+
+        pref_root.set_submenu(pref_sub)
+        menu.append(pref_root)
+
         menu.append(Gtk.SeparatorMenuItem())
-        hint = Gtk.MenuItem(label="Shortcuts: Hold Right Alt · Alt+Space")
+        self.update_item = Gtk.MenuItem(label="Check for Updates")
+        self.update_item.connect("activate", self._on_check_or_install_update)
+        menu.append(self.update_item)
+
+        hint = Gtk.MenuItem(label="Shortcut: Ctrl+Alt+Space (Wayland)")
         hint.set_sensitive(False)
         menu.append(hint)
 
@@ -596,6 +798,8 @@ class RillLinuxApp:
         env["RILL_AUTH_TOKEN"] = self.token
         env["RILL_TINYASR_PACK"] = LANGUAGE_OPTIONS[self.selected_lang_idx][1]
         env["RILL_LLM_TIER"] = "standard"
+        env["RILL_IDLE_UNLOAD_SECONDS"] = "300"
+        env["RILL_PARENT_PID"] = str(os.getpid())
         env["PYTHONUNBUFFERED"] = "1"
 
         fd = os.open(str(LOG_FILE), os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
@@ -652,6 +856,17 @@ class RillLinuxApp:
 
         threading.Thread(target=_switch, daemon=True).start()
 
+    def _on_overlay_toggled(self, item: Gtk.RadioMenuItem, style: str) -> None:
+        if not item.get_active() or style == self.overlay_style:
+            return
+        self.overlay_style = style
+        self.hud.set_style(style)
+        self._save_config()
+
+    def _on_sound_toggled(self, item: Gtk.CheckMenuItem) -> None:
+        self.sound_enabled = bool(item.get_active())
+        self._save_config()
+
     def _start_control_server(self) -> None:
         """Listen on a private 0600 Unix socket so `rill --toggle` works natively on Wayland."""
         try:
@@ -674,6 +889,16 @@ class RillLinuxApp:
                             GLib.idle_add(self._toggle_dictation)
                         elif data == "cancel":
                             GLib.idle_add(self._cancel_dictation)
+                        elif data.startswith("overlay:"):
+                            st = data.split(":", 1)[1].strip()
+                            if st in ("standard", "compact", "off"):
+                                self.overlay_style = st
+                                self._save_config()
+                                GLib.idle_add(self.hud.set_style, st)
+                        elif data.startswith("sound:"):
+                            val = data.split(":", 1)[1].strip()
+                            self.sound_enabled = val in ("on", "true", "1")
+                            self._save_config()
             except OSError:
                 pass
 
@@ -728,7 +953,8 @@ class RillLinuxApp:
         if self.dictate_item:
             self.dictate_item.set_label("Stop Dictation")
         self.recorder.start()
-        _play_cue("stark_start.wav")
+        if self.sound_enabled:
+            _play_cue("stark_start.wav")
         self.hud.show_phase("recording", "Listening")
 
     def _cancel_dictation(self) -> None:
@@ -755,7 +981,8 @@ class RillLinuxApp:
             self.hud.show_phase("error", "Not enough voice input", auto_hide_ms=1800)
             return
 
-        _play_cue("stark_stop.wav")
+        if self.sound_enabled:
+            _play_cue("stark_stop.wav")
         self.hud.show_phase("processing", "Cleaning...")
         style = LANGUAGE_OPTIONS[self.selected_lang_idx][2]
         threading.Thread(target=self._transcribe_worker, args=(wav_path, style), daemon=True).start()
@@ -804,6 +1031,45 @@ class RillLinuxApp:
                 except OSError:
                     pass
 
+    def _on_check_or_install_update(self, _item) -> None:
+        if self.available_update:
+            info = self.available_update
+            if self.update_item:
+                self.update_item.set_label(f"Updating to v{info['version']}...")
+
+            def _do_install():
+                ok, msg = _download_and_install_update(info, interactive_tty=False)
+                if ok:
+                    GLib.idle_add(self.hud.show_phase, "pasted", msg, 2000)
+                    # Relaunch newly installed Rill cleanly
+                    if self.backend_proc and self.backend_proc.poll() is None:
+                        self.backend_proc.terminate()
+                    subprocess.Popen(["/usr/bin/rill"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                    GLib.idle_add(Gtk.main_quit)
+                else:
+                    GLib.idle_add(self.hud.show_phase, "error", msg, 2600)
+                    if self.update_item:
+                        GLib.idle_add(self.update_item.set_label, f"Install Update (v{info['version']})")
+
+            threading.Thread(target=_do_install, daemon=True).start()
+            return
+
+        if self.update_item:
+            self.update_item.set_label("Checking for updates...")
+
+        def _do_check():
+            info = _check_for_update()
+            if info:
+                self.available_update = info
+                if self.update_item:
+                    GLib.idle_add(self.update_item.set_label, f"Install Update (v{info['version']})")
+                GLib.idle_add(self.hud.show_phase, "pasted", f"Update v{info['version']} available", 2200)
+            else:
+                if self.update_item:
+                    GLib.idle_add(self.update_item.set_label, f"Up to date (v{APP_VERSION})")
+
+        threading.Thread(target=_do_check, daemon=True).start()
+
     def _on_quit(self, _item) -> None:
         if self.backend_proc and self.backend_proc.poll() is None:
             self.backend_proc.terminate()
@@ -827,4 +1093,46 @@ if __name__ == "__main__":
     if "--cancel" in sys.argv:
         _send_control_command("cancel")
         sys.exit(0)
+    if "--overlay" in sys.argv:
+        idx = sys.argv.index("--overlay")
+        val = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else "standard"
+        if val not in ("standard", "compact", "off"):
+            print("Usage: rill --overlay [standard|compact|off]", file=sys.stderr)
+            sys.exit(2)
+        if not _send_control_command(f"overlay:{val}"):
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8")) if CONFIG_FILE.exists() else {}
+            cfg["overlay_style"] = val
+            CONFIG_FILE.write_text(json.dumps(cfg), encoding="utf-8")
+        print(f"[Rill] Overlay style set to: {val}")
+        sys.exit(0)
+    if "--sound" in sys.argv:
+        idx = sys.argv.index("--sound")
+        val = sys.argv[idx + 1] if idx + 1 < len(sys.argv) else "on"
+        if val not in ("on", "off"):
+            print("Usage: rill --sound [on|off]", file=sys.stderr)
+            sys.exit(2)
+        if not _send_control_command(f"sound:{val}"):
+            STATE_DIR.mkdir(parents=True, exist_ok=True)
+            cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8")) if CONFIG_FILE.exists() else {}
+            cfg["sound_enabled"] = (val == "on")
+            CONFIG_FILE.write_text(json.dumps(cfg), encoding="utf-8")
+        print(f"[Rill] Activation sound chimes: {val}")
+        sys.exit(0)
+    if "--check-update" in sys.argv:
+        info = _check_for_update()
+        if info:
+            print(f"[Rill] Update available: v{info['version']} ({info['pkg_name']}) — run `rill --update` to install.")
+        else:
+            print(f"[Rill] You're up to date (v{APP_VERSION}).")
+        sys.exit(0)
+    if "--update" in sys.argv:
+        info = _check_for_update()
+        if not info:
+            print(f"[Rill] Already up to date (v{APP_VERSION}).")
+            sys.exit(0)
+        print(f"[Rill] Downloading & verifying {info['pkg_name']}...")
+        ok, msg = _download_and_install_update(info, interactive_tty=sys.stdin.isatty())
+        print(f"[Rill] {msg}")
+        sys.exit(0 if ok else 1)
     RillLinuxApp().run()

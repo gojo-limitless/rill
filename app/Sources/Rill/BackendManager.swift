@@ -40,6 +40,7 @@ final class BackendManager {
     private let session: URLSession
 
     private var initialLLMTier: String = "standard"
+    private var initialIdleSleep: Bool = true
 
     var onStatusChange: ((EngineStatus) -> Void)?
     var onAddonInfoChange: ((String, Bool, Int) -> Void)?
@@ -105,8 +106,9 @@ final class BackendManager {
         return FileHandle(fileDescriptor: fd, closeOnDealloc: true)
     }
 
-    func start(initialLLMTier: String = "standard") {
+    func start(initialLLMTier: String = "standard", initialIdleSleep: Bool = true) {
         self.initialLLMTier = initialLLMTier
+        self.initialIdleSleep = initialIdleSleep
         Task {
             await prepareAndLaunchServer()
             startPolling()
@@ -118,7 +120,7 @@ final class BackendManager {
         DispatchQueue.main.async {
             self.onStatusChange?(.starting)
         }
-        start(initialLLMTier: initialLLMTier)
+        start(initialLLMTier: initialLLMTier, initialIdleSleep: initialIdleSleep)
     }
 
     func stop() {
@@ -314,6 +316,8 @@ final class BackendManager {
         env["RILL_PORT"] = "\(port)"
         env["RILL_AUTH_TOKEN"] = authToken
         env["RILL_LLM_TIER"] = initialLLMTier
+        env["RILL_IDLE_UNLOAD_SECONDS"] = initialIdleSleep ? "300" : "0"
+        env["RILL_PARENT_PID"] = "\(ProcessInfo.processInfo.processIdentifier)"
         proc.environment = env
 
         let logHandle = BackendManager.openPrivateLogFileHandle()
@@ -377,6 +381,16 @@ final class BackendManager {
             request.httpBody = try? JSONSerialization.data(withJSONObject: ["tier": tier.rawValue])
             _ = try? await session.data(for: request)
             startPolling()
+        }
+    }
+
+    func setIdleSleep(enabled: Bool) {
+        self.initialIdleSleep = enabled
+        Task {
+            var request = authenticatedRequest(url: baseURL.appendingPathComponent("set_idle_sleep"), method: "POST")
+            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.httpBody = try? JSONSerialization.data(withJSONObject: ["enabled": enabled, "seconds": 300])
+            _ = try? await session.data(for: request)
         }
     }
 

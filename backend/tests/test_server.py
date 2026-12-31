@@ -1196,5 +1196,55 @@ class TestProfessionalPolishMode(ServerTestBase):
             server._switch_llm_tier, "standard", False, server.state.llm_switch_seq, True
         )
 
+    def test_idle_sleep_unloads_llm_and_wakes_transparently(self) -> None:
+        import time
+
+        server.state.llm_tier = "standard"
+        server.state.llm_model = object()
+        server.state.llm_tokenizer = object()
+        server.state.llm_sleeping = False
+        server.state.idle_unload_seconds = 60
+        server.state.last_activity_at = time.monotonic() - 120
+
+        with mock.patch.object(server, "_release_llm_memory") as mock_rel:
+            mock_rel.side_effect = lambda: (
+                setattr(server.state, "llm_model", None),
+                setattr(server.state, "llm_tokenizer", None),
+            )
+            server._sleep_llm_if_idle()
+
+        self.assertTrue(server.state.llm_sleeping)
+        self.assertIsNone(server.state.llm_model)
+
+        with mock.patch.object(server, "_load_llm_tier") as mock_load:
+            mock_load.side_effect = lambda tier: setattr(server.state, "llm_model", "reloaded")
+            server._ensure_llm_awake()
+
+        mock_load.assert_called_once_with("standard")
+        self.assertFalse(server.state.llm_sleeping)
+        self.assertEqual(server.state.llm_model, "reloaded")
+
+    def test_set_idle_sleep_endpoint(self) -> None:
+        resp_off = self.client.post("/set_idle_sleep", json_body={"enabled": False})
+        self.assertEqual(resp_off.status_code, 200)
+        self.assertFalse(resp_off.json()["idle_sleep_enabled"])
+        self.assertEqual(server.state.idle_unload_seconds, 0)
+
+        resp_on = self.client.post("/set_idle_sleep", json_body={"enabled": True, "seconds": 300})
+        self.assertEqual(resp_on.status_code, 200)
+        self.assertTrue(resp_on.json()["idle_sleep_enabled"])
+        self.assertEqual(server.state.idle_unload_seconds, 300)
+
+    def test_lite_tier_uses_rule_based_clean_without_llm(self) -> None:
+        prev_tier = server.state.llm_tier
+        server.state.llm_tier = "lite"
+        server.state.llm_model = None
+        try:
+            with mock.patch.object(server, "_run_llm", side_effect=AssertionError("LLM must not run in lite tier")):
+                out = server._clean_text("um i uh wanted to basically test the the lite mode", mode="auto")
+            self.assertEqual(out, "I wanted to test the lite mode")
+        finally:
+            server.state.llm_tier = prev_tier
+
 
 

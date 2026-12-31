@@ -4,16 +4,23 @@ import SwiftUI
 struct ObsidianEqualizer: View {
     let level: Float
     let isEditMode: Bool
+    var compact: Bool = false
 
-    private let envelope: [CGFloat] = [0.28, 0.50, 0.76, 0.92, 1.0, 0.88, 1.0, 0.90, 0.74, 0.48, 0.28]
+    private var envelope: [CGFloat] {
+        compact ? [0.45, 0.82, 1.0, 0.82, 0.45] : [0.28, 0.50, 0.76, 0.92, 1.0, 0.88, 1.0, 0.90, 0.74, 0.48, 0.28]
+    }
 
     var body: some View {
-        HStack(spacing: 3.2) {
+        let maxH: CGFloat = compact ? 15 : 22
+        let barW: CGFloat = compact ? 2.6 : 3.2
+        let gap: CGFloat = compact ? 2.6 : 3.2
+
+        HStack(spacing: gap) {
             ForEach(0..<envelope.count, id: \.self) { idx in
                 let amp = CGFloat(level)
-                let baseH: CGFloat = 4.5 + envelope[idx] * 2.5
-                let dynH: CGFloat = amp * 19.0 * envelope[idx]
-                let h = max(4.5, min(22, baseH + dynH))
+                let baseH: CGFloat = (compact ? 3.5 : 4.5) + envelope[idx] * (compact ? 2.0 : 2.5)
+                let dynH: CGFloat = amp * (compact ? 11.5 : 19.0) * envelope[idx]
+                let h = max(compact ? 3.5 : 4.5, min(maxH, baseH + dynH))
 
                 RoundedRectangle(cornerRadius: 1.8)
                     .fill(
@@ -21,11 +28,11 @@ struct ObsidianEqualizer: View {
                             ? Color(red: 0.78, green: 0.52, blue: 1.0)
                             : Color(red: 0.30, green: 0.92, blue: 0.56)
                     )
-                    .frame(width: 3.2, height: h)
+                    .frame(width: barW, height: h)
                     .animation(.interpolatingSpring(stiffness: 270, damping: 20), value: level)
             }
         }
-        .frame(height: 22)
+        .frame(height: maxH)
     }
 }
 
@@ -46,49 +53,56 @@ struct OverlayPillView: View {
     }
 
     var body: some View {
+        let isCompact = (state.overlayStyle == .compact)
         ZStack {
             // Soft diffused ambient emerald/violet under-glow
             Ellipse()
-                .fill(accentColor.opacity(0.24))
-                .frame(width: 170, height: 34)
-                .blur(radius: 18)
-                .offset(y: 12)
+                .fill(accentColor.opacity(isCompact ? 0.20 : 0.24))
+                .frame(width: isCompact ? 76 : 170, height: isCompact ? 22 : 34)
+                .blur(radius: isCompact ? 13 : 18)
+                .offset(y: isCompact ? 7 : 12)
 
-            HStack(spacing: 12) {
+            HStack(spacing: isCompact ? 7 : 12) {
                 switch state.phase {
                 case .recording(let isEditMode):
-                    ObsidianEqualizer(level: state.audioLevel, isEditMode: isEditMode)
-                    Text(isEditMode ? "Edit Selection" : "Listening")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white.opacity(0.96))
+                    ObsidianEqualizer(level: state.audioLevel, isEditMode: isEditMode, compact: isCompact)
+                    if !isCompact {
+                        Text(isEditMode ? "Edit Selection" : "Listening")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white.opacity(0.96))
+                    }
 
                 case .processing(let isEditMode):
                     ProgressView()
-                        .controlSize(.small)
+                        .controlSize(isCompact ? .mini : .small)
                         .tint(accentColor)
-                    Text(isEditMode ? "Editing..." : "Cleaning...")
-                        .font(.system(size: 13.5, weight: .medium, design: .rounded))
-                        .foregroundColor(.white.opacity(0.94))
+                    if !isCompact {
+                        Text(isEditMode ? "Editing..." : "Cleaning...")
+                            .font(.system(size: 13.5, weight: .medium, design: .rounded))
+                            .foregroundColor(.white.opacity(0.94))
+                    }
 
                 case .pasted:
                     ZStack {
                         Circle()
                             .fill(Color(red: 0.20, green: 0.85, blue: 0.48).opacity(0.22))
-                            .frame(width: 22, height: 22)
+                            .frame(width: isCompact ? 18 : 22, height: isCompact ? 18 : 22)
                         Image(systemName: "checkmark")
-                            .font(.system(size: 11, weight: .bold))
+                            .font(.system(size: isCompact ? 9.5 : 11, weight: .bold))
                             .foregroundColor(Color(red: 0.30, green: 0.92, blue: 0.56))
                     }
-                    Text("Pasted")
-                        .font(.system(size: 14, weight: .semibold, design: .rounded))
-                        .foregroundColor(.white.opacity(0.96))
+                    if !isCompact {
+                        Text("Pasted")
+                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                            .foregroundColor(.white.opacity(0.96))
+                    }
 
                 case .error(let msg):
                     Image(systemName: "exclamationmark.triangle.fill")
                         .foregroundColor(Color(red: 1.0, green: 0.78, blue: 0.25))
-                        .font(.system(size: 13.5))
+                        .font(.system(size: isCompact ? 11.5 : 13.5))
                     Text(msg)
-                        .font(.system(size: 12.5, weight: .medium, design: .rounded))
+                        .font(.system(size: isCompact ? 11 : 12.5, weight: .medium, design: .rounded))
                         .foregroundColor(.white.opacity(0.95))
                         .lineLimit(1)
                         .truncationMode(.tail)
@@ -97,8 +111,8 @@ struct OverlayPillView: View {
                     EmptyView()
                 }
             }
-            .padding(.horizontal, 20)
-            .frame(height: 46)
+            .padding(.horizontal, isCompact ? 12 : 20)
+            .frame(height: isCompact ? 30 : 46)
             .background(
                 Capsule()
                     .fill(Color(red: 0.03, green: 0.035, blue: 0.045).opacity(0.97))
@@ -107,7 +121,7 @@ struct OverlayPillView: View {
                 Capsule()
                     .strokeBorder(accentColor.opacity(0.32), lineWidth: 1)
             )
-            .shadow(color: Color.black.opacity(0.55), radius: 16, x: 0, y: 7)
+            .shadow(color: Color.black.opacity(0.55), radius: isCompact ? 11 : 16, x: 0, y: isCompact ? 5 : 7)
         }
         // Generous invisible margin so both the ambient glow and drop shadow fade seamlessly to 0%
         .padding(40)
@@ -125,7 +139,7 @@ final class OverlayPanelController {
     }
 
     func updateVisibility() {
-        if state.phase == .idle {
+        if state.phase == .idle || state.overlayStyle == .off {
             panel?.orderOut(nil)
             return
         }
@@ -167,8 +181,10 @@ final class OverlayPanelController {
 
         panel.contentView?.layoutSubtreeIfNeeded()
         let size = panel.contentView?.fittingSize ?? NSSize(width: 280, height: 126)
-        let width = max(size.width, 180)
-        let height = max(size.height, 126)
+        let minW: CGFloat = (state.overlayStyle == .compact) ? 110 : 180
+        let minH: CGFloat = (state.overlayStyle == .compact) ? 110 : 126
+        let width = max(size.width, minW)
+        let height = max(size.height, minH)
 
         let x = frame.midX - width / 2
         let y = frame.minY + 2

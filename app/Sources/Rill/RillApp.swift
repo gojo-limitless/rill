@@ -48,7 +48,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.state.hasMicrophonePermission = granted
         }
 
-        backend.start(initialLLMTier: state.writingEngine.rawValue)
+        backend.start(
+            initialLLMTier: state.writingEngine.rawValue,
+            initialIdleSleep: state.autoSleepAI
+        )
         hotkeys.start()
         startPermissionPolling()
         startUpdateChecking()
@@ -87,7 +90,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }()
 
     private func playCue(_ sound: NSSound?) {
-        guard let sound = sound else { return }
+        guard state.soundEffectsEnabled, let sound = sound else { return }
         sound.stop()
         sound.play()
     }
@@ -160,6 +163,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             },
             onDeleteEnhancedAddon: { [weak self] in
                 self?.handleDeleteEnhancedAddon()
+            },
+            onToggleAutoSleep: { [weak self] enabled in
+                self?.backend.setIdleSleep(enabled: enabled)
+            },
+            onCheckForUpdates: { [weak self] in
+                self?.handleManualUpdateCheck()
+            },
+            onInstallUpdate: { [weak self] update in
+                self?.handleInstallUpdate(update)
             },
             onResetAccessibility: { [weak self] in
                 self?.handleResetAccessibility()
@@ -268,6 +280,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         hotkeys.onCancelRecording = { [weak self] in
             self?.cancelDictation()
+        }
+    }
+
+    private func handleManualUpdateCheck() {
+        dashboardModel.updateState = .checking
+        Task {
+            if let update = await UpdateChecker.checkForUpdate() {
+                await MainActor.run {
+                    self.state.availableUpdate = update
+                    self.dashboardModel.updateState = .available(update)
+                }
+            } else {
+                await MainActor.run {
+                    self.dashboardModel.updateState = .upToDate(UpdateChecker.currentVersion)
+                }
+            }
+        }
+    }
+
+    private func handleInstallUpdate(_ update: AvailableUpdate) {
+        Task {
+            await UpdateChecker.downloadAndInstall(update: update) { newState in
+                self.dashboardModel.updateState = newState
+            }
         }
     }
 

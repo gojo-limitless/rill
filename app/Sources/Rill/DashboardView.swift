@@ -5,6 +5,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
     case overview = "Overview"
     case models = "Models & Storage"
     case behavior = "Behavior & Dictionary"
+    case updates = "Updates"
     case privacy = "Privacy & Logs"
 
     var id: String { rawValue }
@@ -14,6 +15,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
         case .overview: return "gauge.with.dots.needle.33percent"
         case .models: return "cpu"
         case .behavior: return "slider.horizontal.3"
+        case .updates: return "arrow.triangle.2.circlepath"
         case .privacy: return "lock.shield"
         }
     }
@@ -22,6 +24,7 @@ enum DashboardTab: String, CaseIterable, Identifiable {
 @MainActor
 final class DashboardModel: ObservableObject {
     @Published var selectedTab: DashboardTab = .overview
+    @Published var updateState: UpdateInstallState = .idle
 }
 
 struct DashboardView: View {
@@ -33,6 +36,9 @@ struct DashboardView: View {
     let onSelectWritingEngine: (WritingEngineTier) -> Void
     let onRedownloadWritingEngine: (WritingEngineTier) -> Void
     let onDeleteEnhancedAddon: () -> Void
+    let onToggleAutoSleep: (Bool) -> Void
+    let onCheckForUpdates: () -> Void
+    let onInstallUpdate: (AvailableUpdate) -> Void
     let onResetAccessibility: () -> Void
     let onOpenOnboarding: () -> Void
 
@@ -133,6 +139,8 @@ struct DashboardView: View {
                         modelsContent
                     case .behavior:
                         behaviorContent
+                    case .updates:
+                        updatesContent
                     case .privacy:
                         privacyContent
                     }
@@ -263,6 +271,22 @@ struct DashboardView: View {
                 Text("Quick Behavior")
                     .font(.caption.weight(.semibold))
                     .foregroundColor(.secondary)
+                HStack {
+                    Text("Floating overlay")
+                        .font(.caption)
+                    Spacer()
+                    Picker("Floating overlay", selection: $state.overlayStyle) {
+                        ForEach(OverlayStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
+                    .controlSize(.small)
+                }
+                Toggle("Activation sound chimes", isOn: $state.soundEffectsEnabled)
+                    .font(.caption)
                 Toggle("Speak-to-edit highlighted text", isOn: $state.speakToEditEnabled)
                     .font(.caption)
                 Toggle("Keep dictated text in clipboard", isOn: $state.keepInClipboard)
@@ -288,6 +312,39 @@ struct DashboardView: View {
             Text("Models & Storage")
                 .font(.title3.weight(.semibold))
                 .foregroundColor(.white)
+
+            // Ultra-Light (TinyASR Only) Card
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Ultra-Light · TinyASR Only (No LLM)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                        Text("Minimal memory (~200 MB RAM, 0 MB GPU) · Instant ~60 ms dictation with rule-based cleanup")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    if state.writingEngine == .lite {
+                        Text("Active")
+                            .font(.caption2.weight(.semibold))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(emerald.opacity(0.16)))
+                            .foregroundColor(emerald)
+                    }
+                }
+                if state.writingEngine != .lite {
+                    Button("Switch to Ultra-Light") {
+                        state.writingEngine = .lite
+                        onSelectWritingEngine(.lite)
+                    }
+                    .controlSize(.small)
+                }
+            }
+            .padding(14)
+            .background(RoundedRectangle(cornerRadius: 12).fill(cardBg))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderCol, lineWidth: 1))
 
             // Standard Model Card
             VStack(alignment: .leading, spacing: 8) {
@@ -406,6 +463,22 @@ struct DashboardView: View {
                 .foregroundColor(.white)
 
             VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Floating overlay")
+                        .font(.caption)
+                    Spacer()
+                    Picker("Floating overlay", selection: $state.overlayStyle) {
+                        ForEach(OverlayStyle.allCases) { style in
+                            Text(style.title).tag(style)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 210)
+                    .controlSize(.small)
+                }
+                Toggle("Activation sound chimes", isOn: $state.soundEffectsEnabled)
+                    .font(.caption)
                 Toggle("Speak-to-edit highlighted text", isOn: $state.speakToEditEnabled)
                     .font(.caption)
                 Toggle("Keep dictated text in clipboard", isOn: $state.keepInClipboard)
@@ -418,6 +491,31 @@ struct DashboardView: View {
                     )
                 )
                 .font(.caption)
+
+                Divider()
+                    .padding(.vertical, 2)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(
+                        "Save memory when idle",
+                        isOn: Binding(
+                            get: { state.autoSleepAI },
+                            set: { enabled in
+                                state.autoSleepAI = enabled
+                                onToggleAutoSleep(enabled)
+                            }
+                        )
+                    )
+                    .font(.caption)
+                    Text(
+                        state.autoSleepAI
+                            ? "On: Pauses the writing assistant after 5 minutes of inactivity to free memory for your other apps. The first dictation after a break takes about a second longer to wake up."
+                            : "Off: Keeps everything awake all the time for instant dictation, using more memory in the background."
+                    )
+                    .font(.caption2)
+                    .foregroundColor(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
             }
             .padding(14)
             .background(RoundedRectangle(cornerRadius: 12).fill(cardBg))
@@ -426,6 +524,114 @@ struct DashboardView: View {
             SnippetsAndVocabView(state: state, draft: snippetsDraft)
                 .background(RoundedRectangle(cornerRadius: 12).fill(cardBg))
                 .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderCol, lineWidth: 1))
+        }
+    }
+
+    // MARK: - Updates Tab
+    private var updatesContent: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Software Updates")
+                .font(.title3.weight(.semibold))
+                .foregroundColor(.white)
+
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Rill v\(UpdateChecker.currentVersion)")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundColor(.white)
+                        Text("Direct updates from GitHub Releases — SHA-256 verified, zero tracking server.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                    Spacer()
+                    Button("Check for Updates") {
+                        onCheckForUpdates()
+                    }
+                    .controlSize(.small)
+                }
+
+                Divider()
+
+                switch model.updateState {
+                case .idle:
+                    if let update = state.availableUpdate {
+                        updateAvailableView(update)
+                    } else {
+                        Text("Click \"Check for Updates\" to check GitHub Releases for a newer version.")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                case .checking:
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Checking GitHub Releases...")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                case .upToDate(let ver):
+                    HStack(spacing: 6) {
+                        Image(systemName: "checkmark.circle.fill")
+                            .foregroundColor(emerald)
+                        Text("You're up to date (v\(ver)).")
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(.white)
+                    }
+                case .available(let update):
+                    updateAvailableView(update)
+                case .downloading(let msg), .installing(let msg):
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(msg)
+                            .font(.caption.weight(.medium))
+                            .foregroundColor(emerald)
+                    }
+                case .error(let msg):
+                    Text(msg)
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 12).fill(cardBg))
+            .overlay(RoundedRectangle(cornerRadius: 12).stroke(borderCol, lineWidth: 1))
+        }
+    }
+
+    private func updateAvailableView(_ update: AvailableUpdate) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Image(systemName: "arrow.down.circle.fill")
+                    .foregroundColor(emerald)
+                Text("Rill v\(update.version) is available!")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundColor(.white)
+            }
+            if !update.releaseNotes.isEmpty {
+                ScrollView(.vertical) {
+                    Text(update.releaseNotes)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .frame(maxHeight: 130)
+                .padding(8)
+                .background(RoundedRectangle(cornerRadius: 8).fill(Color.black.opacity(0.35)))
+            }
+            HStack(spacing: 10) {
+                Button("Download & Install v\(update.version)") {
+                    onInstallUpdate(update)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(emerald)
+                .controlSize(.small)
+
+                Button("View on GitHub") {
+                    NSWorkspace.shared.open(update.releaseURL)
+                }
+                .controlSize(.small)
+            }
         }
     }
 

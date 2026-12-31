@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.8.3}"
+VERSION="${1:-0.9.0}"
 ARCH="${2:-amd64}"
 PKG_NAME="rill_${VERSION}_${ARCH}.deb"
 OUT_DIR="$ROOT_DIR/dist"
@@ -35,8 +35,9 @@ cat > "$STAGE/usr/bin/rill" <<'EOF'
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fast path for Wayland global hotkey bindings (`rill --toggle` / `rill --cancel`)
-if [ "${1:-}" = "--toggle" ] || [ "${1:-}" = "--cancel" ]; then
+# Fast path for Wayland global hotkey bindings & CLI updater
+export RILL_APP_VERSION="__RILL_VERSION__"
+if [ "${1:-}" = "--toggle" ] || [ "${1:-}" = "--cancel" ] || [ "${1:-}" = "--check-update" ] || [ "${1:-}" = "--update" ] || [ "${1:-}" = "--overlay" ] || [ "${1:-}" = "--sound" ]; then
     exec /usr/bin/python3 /opt/rill/linux/rill_linux.py "$@"
 fi
 
@@ -77,6 +78,7 @@ export PYTHONPATH="${UI_LIBS}:${PYTHONPATH:-}"
 
 exec /usr/bin/python3 /opt/rill/linux/rill_linux.py "$@"
 EOF
+python3 -c "p='$STAGE/usr/bin/rill'; open(p,'w').write(open(p).read().replace('__RILL_VERSION__','$VERSION'))"
 chmod 755 "$STAGE/usr/bin/rill"
 
 # Desktop entry for Ubuntu App Launcher
