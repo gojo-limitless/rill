@@ -48,6 +48,6 @@ sha256sum -c SHA256SUMS-linux.txt
 sha256sum -c SHA256SUMS-fedora.txt
 
 # Verify Sigstore build provenance (requires GitHub CLI)
-gh attestation verify rill_0.9.0_amd64.deb --repo gojo-limitless/rill
-gh attestation verify rill-0.9.0-1.noarch.rpm --repo gojo-limitless/rill
+gh attestation verify rill_0.9.1_amd64.deb --repo gojo-limitless/rill
+gh attestation verify rill-0.9.1-1.noarch.rpm --repo gojo-limitless/rill
 ```

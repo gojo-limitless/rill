@@ -61,7 +61,7 @@ CONFIG_FILE = STATE_DIR / "config.json"
 LOG_FILE = STATE_DIR / "backend.log"
 CONTROL_SOCK = STATE_DIR / "control.sock"
 SOUNDS_DIR = Path("/opt/rill/assets/sounds")
-APP_VERSION = os.environ.get("RILL_APP_VERSION", "0.9.0")
+APP_VERSION = os.environ.get("RILL_APP_VERSION", "0.9.1")
 LATEST_RELEASE_API = "https://api.github.com/repos/gojo-limitless/rill/releases/latest"
 ALLOWED_RELEASE_PREFIX = "https://github.com/gojo-limitless/rill/releases/"
 

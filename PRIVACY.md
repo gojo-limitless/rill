@@ -72,8 +72,8 @@ Every release includes `SHA256SUMS` files, a **CycloneDX 1.5 SBOM** (`rill-sbom.
 shasum -a 256 -c SHA256SUMS.txt
 
 # Verify GitHub Sigstore build provenance (Ubuntu .deb / Fedora .rpm / SBOM)
-gh attestation verify rill_0.9.0_amd64.deb --repo gojo-limitless/rill
-gh attestation verify rill-0.9.0-1.noarch.rpm --repo gojo-limitless/rill
+gh attestation verify rill_0.9.1_amd64.deb --repo gojo-limitless/rill
+gh attestation verify rill-0.9.1-1.noarch.rpm --repo gojo-limitless/rill
 ```
 
 ---

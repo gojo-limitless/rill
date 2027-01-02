@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.9.0}"
+VERSION="${1:-0.9.1}"
 ARCH="${2:-amd64}"
 PKG_NAME="rill_${VERSION}_${ARCH}.deb"
 OUT_DIR="$ROOT_DIR/dist"
@@ -78,7 +78,8 @@ export PYTHONPATH="${UI_LIBS}:${PYTHONPATH:-}"
 
 exec /usr/bin/python3 /opt/rill/linux/rill_linux.py "$@"
 EOF
-python3 -c "p='$STAGE/usr/bin/rill'; open(p,'w').write(open(p).read().replace('__RILL_VERSION__','$VERSION'))"
+python3 -c "p='$STAGE/usr/bin/rill'; content=open(p).read().replace('__RILL_VERSION__','$VERSION'); open(p,'w').write(content)"
+test -s "$STAGE/usr/bin/rill"
 chmod 755 "$STAGE/usr/bin/rill"
 
 # Desktop entry for Ubuntu App Launcher

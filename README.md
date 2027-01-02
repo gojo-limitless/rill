@@ -93,10 +93,10 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 ### Linux — Ubuntu (20.04 LTS / 22.04 LTS / 24.04 LTS+)
 
-1. Download **`rill_0.9.0_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`rill_0.9.1_amd64.deb`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. **Install or Upgrade** with one command (automatically pulls GTK3, PipeWire/PulseAudio, `xclip`, and `xdotool`):
    ```bash
-   sudo apt install ./rill_0.9.0_amd64.deb
+   sudo apt install ./rill_0.9.1_amd64.deb
    ```
    *(On Wayland, also install `sudo apt install wl-clipboard wtype` or `ydotool` for Wayland pasting.)*
 3. Launch **Rill** from your Ubuntu App Launcher (or run `rill`). On first run (or after an upgrade), Rill automatically syncs its isolated Python 3.12 runtime and downloads Telegram TinyASR (~30 MB) + Qwen 2.5 1.5B GGUF (~1 GB).
@@ -104,15 +104,15 @@ Evaluated across a 12-case dictation benchmark (heavy fillers, mid-sentence self
 
 ### Linux — Fedora (39 / 40 / 41 / 42 / 45+ · GNOME Wayland & X11)
 
-1. Download **`rill-0.9.0-1.noarch.rpm`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
+1. Download **`rill-0.9.1-1.noarch.rpm`** from the **[Latest Release](https://github.com/gojo-limitless/rill/releases/latest)**.
 2. **First-time Install**:
    ```bash
-   sudo dnf install ./rill-0.9.0-1.noarch.rpm
+   sudo dnf install ./rill-0.9.1-1.noarch.rpm
    ```
 3. **Upgrade** from an earlier RPM:
    ```bash
    pkill -f rill_linux.py || true
-   sudo dnf upgrade ./rill-0.9.0-1.noarch.rpm
+   sudo dnf upgrade ./rill-0.9.1-1.noarch.rpm
    ```
 4. Launch **Rill** from your Fedora App Launcher (or run `nohup rill >/tmp/rill-ui.log 2>&1 &`).
    - On GNOME Wayland, Rill automatically registers **`Ctrl + Alt + Space`** → `/usr/bin/rill --toggle` so dictation works across every Wayland app.

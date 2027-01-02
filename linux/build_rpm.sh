@@ -4,7 +4,7 @@ set -euo pipefail
 export PATH="/opt/homebrew/bin:/usr/local/bin:$PATH"
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.9.0}"
+VERSION="${1:-0.9.1}"
 RELEASE="${2:-1}"
 OUT_DIR="$ROOT_DIR/dist"
 TOPDIR="$(mktemp -d "/tmp/rill-rpm.XXXXXX")"
@@ -88,7 +88,8 @@ export PYTHONPATH="${UI_LIBS}:${PYTHONPATH:-}"
 
 exec /usr/bin/python3 /opt/rill/linux/rill_linux.py "$@"
 EOF
-python3 -c "p='$SRC_STAGE/usr/bin/rill'; open(p,'w').write(open(p).read().replace('__RILL_VERSION__','$VERSION'))"
+python3 -c "p='$SRC_STAGE/usr/bin/rill'; content=open(p).read().replace('__RILL_VERSION__','$VERSION'); open(p,'w').write(content)"
+test -s "$SRC_STAGE/usr/bin/rill"
 chmod 755 "$SRC_STAGE/usr/bin/rill"
 
 # Desktop entry for Fedora GNOME / KDE App Launcher
