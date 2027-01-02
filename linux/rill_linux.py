@@ -61,7 +61,7 @@ CONFIG_FILE = STATE_DIR / "config.json"
 LOG_FILE = STATE_DIR / "backend.log"
 CONTROL_SOCK = STATE_DIR / "control.sock"
 SOUNDS_DIR = Path("/opt/rill/assets/sounds")
-APP_VERSION = os.environ.get("RILL_APP_VERSION", "0.9.1")
+APP_VERSION = os.environ.get("RILL_APP_VERSION", "0.9.2")
 LATEST_RELEASE_API = "https://api.github.com/repos/gojo-limitless/rill/releases/latest"
 ALLOWED_RELEASE_PREFIX = "https://github.com/gojo-limitless/rill/releases/"
 
@@ -608,7 +608,7 @@ class RillLinuxApp:
         self.alt_down = False
         self.history: list[str] = []
         self.lifetime_words: int = 0
-        self.overlay_style: str = "standard"
+        self.overlay_style: str = "off"
         self.sound_enabled: bool = True
 
         self.selected_lang_idx = 0
@@ -643,7 +643,7 @@ class RillLinuxApp:
             saved_words = int(cfg.get("lifetime_words", 0))
             hist_words = sum(len(t.split()) for t in self.history)
             self.lifetime_words = max(saved_words, hist_words)
-            ov = str(cfg.get("overlay_style", "standard"))
+            ov = str(cfg.get("overlay_style", "off"))
             if ov in ("standard", "compact", "off"):
                 self.overlay_style = ov
             self.sound_enabled = bool(cfg.get("sound_enabled", True))

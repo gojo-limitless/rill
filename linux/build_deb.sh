@@ -2,7 +2,7 @@
 set -euo pipefail
 
 ROOT_DIR="$(cd "$(dirname "$0")/.." && pwd)"
-VERSION="${1:-0.9.1}"
+VERSION="${1:-0.9.2}"
 ARCH="${2:-amd64}"
 PKG_NAME="rill_${VERSION}_${ARCH}.deb"
 OUT_DIR="$ROOT_DIR/dist"
