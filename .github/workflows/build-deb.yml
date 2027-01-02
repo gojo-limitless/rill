@@ -38,7 +38,7 @@ jobs:
           ./linux/build_deb.sh "${{ steps.ver.outputs.version }}" amd64
 
       - name: Set up Python 3.12 for SBOM generation
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v7
         with:
           python-version: "3.12"
 
